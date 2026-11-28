@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +91,7 @@ import com.example.ui.components.NearbyRadarView
 import com.example.ui.components.NfcLiquidScanOverlay
 import com.example.ui.components.ReceiveModeModal
 import com.example.ui.components.SharableMediaGrid
+import com.example.ui.components.TransferCompletionToastBanner
 import com.example.ui.components.TransferHistoryView
 import com.example.ui.components.glassLiquidCard
 import com.example.ui.components.glassLiquidPill
@@ -310,14 +312,35 @@ fun BeamDropScreen(
 
     val colorTheme by viewModel.colorTheme.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
-    ActiveBeamThemeState.update(themeMode, colorTheme)
+    val isSystemDark = isSystemInDarkTheme()
+    ActiveBeamThemeState.update(themeMode, colorTheme, isSystemDark = isSystemDark)
     val activeTheme = ActiveBeamThemeState.current
+    val isLight = activeTheme.isLightMode
+    val completionBanner by viewModel.completionBanner.collectAsState()
 
-    // Root container with iOS 26 Control Center / Clear Glass atmospheric backdrop that adapts to selected Theme & Color
+    fun openLocalFile(file: File) {
+        try {
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "*/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Open file with"))
+        } catch (e: Exception) {
+            Toast.makeText(context, "Cannot open: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Root container with Apple Liquid Glass atmospheric backdrop adapting to Light & Dark mode
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(activeTheme.backdropStops.lastOrNull() ?: CyberBlack)
+            .background(activeTheme.backdropStops.lastOrNull() ?: if (isLight) Color(0xFFF2F5F9) else CyberBlack)
             .drawWithCache {
                 val w = size.width
                 val h = size.height
@@ -330,8 +353,8 @@ fun BeamDropScreen(
 
                 val topLeftIceOrb = Brush.radialGradient(
                     colors = listOf(
-                        activeTheme.primaryAccent.copy(alpha = if (activeTheme.isClearGlass) 0.42f else 0.26f),
-                        activeTheme.secondaryAccent.copy(alpha = if (activeTheme.isClearGlass) 0.28f else 0.16f),
+                        activeTheme.primaryAccent.copy(alpha = if (isLight) 0.10f else if (activeTheme.isClearGlass) 0.28f else 0.20f),
+                        activeTheme.secondaryAccent.copy(alpha = if (isLight) 0.06f else if (activeTheme.isClearGlass) 0.16f else 0.12f),
                         Color.Transparent
                     ),
                     center = Offset(w * 0.16f, h * 0.12f),
@@ -340,33 +363,18 @@ fun BeamDropScreen(
 
                 val bottomRightOrb = Brush.radialGradient(
                     colors = listOf(
-                        activeTheme.secondaryAccent.copy(alpha = if (activeTheme.isClearGlass) 0.36f else 0.22f),
-                        activeTheme.primaryAccent.copy(alpha = if (activeTheme.isClearGlass) 0.22f else 0.12f),
+                        activeTheme.secondaryAccent.copy(alpha = if (isLight) 0.08f else if (activeTheme.isClearGlass) 0.22f else 0.16f),
+                        activeTheme.primaryAccent.copy(alpha = if (isLight) 0.05f else 0.12f),
                         Color.Transparent
                     ),
                     center = Offset(w * 0.84f, h * 0.84f),
                     radius = w * 0.85f
                 )
 
-                val clearFrostSheen = Brush.verticalGradient(
-                    colors = if (activeTheme.isClearGlass) {
-                        listOf(
-                            Color.White.copy(alpha = 0.22f),
-                            Color(0xFFBAE6FD).copy(alpha = 0.10f),
-                            Color.White.copy(alpha = 0.14f)
-                        )
-                    } else {
-                        listOf(Color.Transparent, Color.Transparent)
-                    }
-                )
-
                 onDrawBehind {
                     drawRect(brush = baseBackdrop)
                     drawRect(brush = topLeftIceOrb)
                     drawRect(brush = bottomRightOrb)
-                    if (activeTheme.isClearGlass) {
-                        drawRect(brush = clearFrostSheen)
-                    }
                 }
             }
     ) {
@@ -384,14 +392,22 @@ fun BeamDropScreen(
                         onReceiveClick = { showReceiveModal = true },
                         onInfoClick = { viewModel.toggleInfoDialog(true) }
                     )
-                    // Inline horizontal line progress strip right below the top bar so it never overlaps device cards
+                    // Liquid Glass floating transfer capsule & completion banner
                     TransferProgressIndicatorHost(
                         viewModel = viewModel,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TransferCompletionToastBanner(
+                        info = completionBanner,
+                        onOpenFile = { file -> openLocalFile(file) },
+                        onDismiss = { viewModel.dismissCompletionBanner() },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             bottomBar = {
+                val activeOrbIconTint = if (isLight) activeTheme.primaryAccent else Color.White
+                val inactiveOrbIconTint = activeTheme.textSecondary
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -405,10 +421,10 @@ fun BeamDropScreen(
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                             .glassLiquidCard(
                                 cornerRadius = 24.dp,
-                                tintColor = ElectricCyan,
-                                secondaryTint = Color(0xFF5EEAD4),
-                                baseColor = CardNavy,
-                                baseAlpha = 0.26f
+                                tintColor = activeTheme.primaryAccent,
+                                secondaryTint = activeTheme.secondaryAccent,
+                                baseColor = activeTheme.cardBaseColor,
+                                baseAlpha = if (isLight) 0.92f else 0.48f
                             )
                     ) {
                         NavigationBarItem(
@@ -418,24 +434,24 @@ fun BeamDropScreen(
                                 GlassLiquidIconOrb(
                                     size = 36.dp,
                                     cornerRadius = 12.dp,
-                                    tintColor = if (currentTab == BeamTab.FILES) ElectricCyan else BorderSubtle,
-                                    secondaryColor = if (currentTab == BeamTab.FILES) Color(0xFF5EEAD4) else CardNavy
+                                    tintColor = if (currentTab == BeamTab.FILES) activeTheme.primaryAccent else activeTheme.cardBorderColor,
+                                    secondaryColor = if (currentTab == BeamTab.FILES) activeTheme.secondaryAccent else activeTheme.cardBaseColor
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Folder,
                                         contentDescription = "Files",
-                                        tint = if (currentTab == BeamTab.FILES) Color.White else TextSecondary,
+                                        tint = if (currentTab == BeamTab.FILES) activeOrbIconTint else inactiveOrbIconTint,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
                             },
                             label = { Text("Files", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = ElectricCyan,
+                                selectedIconColor = activeTheme.primaryAccent,
                                 indicatorColor = Color.Transparent,
-                                unselectedIconColor = TextSecondary,
-                                selectedTextColor = ElectricCyan,
-                                unselectedTextColor = TextSecondary
+                                unselectedIconColor = activeTheme.textSecondary,
+                                selectedTextColor = activeTheme.primaryAccent,
+                                unselectedTextColor = activeTheme.textSecondary
                             ),
                             modifier = Modifier.testTag("nav_files")
                         )
@@ -447,24 +463,24 @@ fun BeamDropScreen(
                                 GlassLiquidIconOrb(
                                     size = 36.dp,
                                     cornerRadius = 12.dp,
-                                    tintColor = if (currentTab == BeamTab.RADAR) ElectricCyan else BorderSubtle,
-                                    secondaryColor = if (currentTab == BeamTab.RADAR) Color(0xFF5EEAD4) else CardNavy
+                                    tintColor = if (currentTab == BeamTab.RADAR) activeTheme.primaryAccent else activeTheme.cardBorderColor,
+                                    secondaryColor = if (currentTab == BeamTab.RADAR) activeTheme.secondaryAccent else activeTheme.cardBaseColor
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Radar,
                                         contentDescription = "Radar",
-                                        tint = if (currentTab == BeamTab.RADAR) Color.White else TextSecondary,
+                                        tint = if (currentTab == BeamTab.RADAR) activeOrbIconTint else inactiveOrbIconTint,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
                             },
                             label = { Text("Radar", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = ElectricCyan,
+                                selectedIconColor = activeTheme.primaryAccent,
                                 indicatorColor = Color.Transparent,
-                                unselectedIconColor = TextSecondary,
-                                selectedTextColor = ElectricCyan,
-                                unselectedTextColor = TextSecondary
+                                unselectedIconColor = activeTheme.textSecondary,
+                                selectedTextColor = activeTheme.primaryAccent,
+                                unselectedTextColor = activeTheme.textSecondary
                             ),
                             modifier = Modifier.testTag("nav_radar")
                         )
@@ -476,24 +492,24 @@ fun BeamDropScreen(
                                 GlassLiquidIconOrb(
                                     size = 36.dp,
                                     cornerRadius = 12.dp,
-                                    tintColor = if (currentTab == BeamTab.HISTORY) ElectricCyan else BorderSubtle,
-                                    secondaryColor = if (currentTab == BeamTab.HISTORY) Color(0xFF5EEAD4) else CardNavy
+                                    tintColor = if (currentTab == BeamTab.HISTORY) activeTheme.primaryAccent else activeTheme.cardBorderColor,
+                                    secondaryColor = if (currentTab == BeamTab.HISTORY) activeTheme.secondaryAccent else activeTheme.cardBaseColor
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.History,
                                         contentDescription = "History",
-                                        tint = if (currentTab == BeamTab.HISTORY) Color.White else TextSecondary,
+                                        tint = if (currentTab == BeamTab.HISTORY) activeOrbIconTint else inactiveOrbIconTint,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
                             },
                             label = { Text("History", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = ElectricCyan,
+                                selectedIconColor = activeTheme.primaryAccent,
                                 indicatorColor = Color.Transparent,
-                                unselectedIconColor = TextSecondary,
-                                selectedTextColor = ElectricCyan,
-                                unselectedTextColor = TextSecondary
+                                unselectedIconColor = activeTheme.textSecondary,
+                                selectedTextColor = activeTheme.primaryAccent,
+                                unselectedTextColor = activeTheme.textSecondary
                             ),
                             modifier = Modifier.testTag("nav_history")
                         )
@@ -505,24 +521,24 @@ fun BeamDropScreen(
                                 GlassLiquidIconOrb(
                                     size = 36.dp,
                                     cornerRadius = 12.dp,
-                                    tintColor = if (currentTab == BeamTab.SETTINGS) ElectricCyan else BorderSubtle,
-                                    secondaryColor = if (currentTab == BeamTab.SETTINGS) Color(0xFF5EEAD4) else CardNavy
+                                    tintColor = if (currentTab == BeamTab.SETTINGS) activeTheme.primaryAccent else activeTheme.cardBorderColor,
+                                    secondaryColor = if (currentTab == BeamTab.SETTINGS) activeTheme.secondaryAccent else activeTheme.cardBaseColor
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Settings,
                                         contentDescription = "Settings",
-                                        tint = if (currentTab == BeamTab.SETTINGS) Color.White else TextSecondary,
+                                        tint = if (currentTab == BeamTab.SETTINGS) activeOrbIconTint else inactiveOrbIconTint,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
                             },
                             label = { Text("Settings", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = ElectricCyan,
+                                selectedIconColor = activeTheme.primaryAccent,
                                 indicatorColor = Color.Transparent,
-                                unselectedIconColor = TextSecondary,
-                                selectedTextColor = ElectricCyan,
-                                unselectedTextColor = TextSecondary
+                                unselectedIconColor = activeTheme.textSecondary,
+                                selectedTextColor = activeTheme.primaryAccent,
+                                unselectedTextColor = activeTheme.textSecondary
                             ),
                             modifier = Modifier.testTag("nav_settings")
                         )
@@ -640,7 +656,7 @@ private fun ReceivedPlainTextPopupDialog(
                     Icon(
                         imageVector = Icons.Default.Notes,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = if (activeTheme.isLightMode) activeTheme.primaryAccent else Color.White,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -700,7 +716,7 @@ private fun ReceivedPlainTextPopupDialog(
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = activeTheme.primaryAccent,
-                    contentColor = CyberBlack
+                    contentColor = Color.White
                 ),
                 modifier = Modifier.testTag("copy_received_text_btn")
             ) {

@@ -408,7 +408,7 @@ fun ReceiveModeModal(
                                 Icon(
                                     imageVector = if (isP2pGroupActive) Icons.Default.WifiTethering else Icons.Default.Sensors,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = if (com.example.ui.theme.ActiveBeamThemeState.current.isLightMode) ElectricCyan else Color.White,
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
@@ -482,7 +482,7 @@ fun ReceiveModeModal(
                                 Icon(
                                     imageVector = Icons.Default.CameraAlt,
                                     contentDescription = "Scan QR with Camera",
-                                    tint = Color.White,
+                                    tint = if (com.example.ui.theme.ActiveBeamThemeState.current.isLightMode) ElectricCyan else Color.White,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -613,7 +613,7 @@ fun ReceiveModeModal(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ElectricCyan,
-                            contentColor = CyberBlack
+                            contentColor = Color.White
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -636,7 +636,7 @@ fun ReceiveModeModal(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ElectricCyan,
-                            contentColor = CyberBlack
+                            contentColor = Color.White
                         ),
                         modifier = Modifier
                             .fillMaxWidth()

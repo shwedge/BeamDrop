@@ -107,8 +107,9 @@ fun NearbyRadarView(
     var manualIpInput by remember { mutableStateOf("") }
     val favoriteIps = remember { mutableStateListOf<String>() }
 
-    val MintTeal = Color(0xFF00F5D4)
-    val VioletAura = Color(0xFF9D4EDD)
+    val activeTheme = com.example.ui.theme.ActiveBeamThemeState.current
+    val MintTeal = activeTheme.primaryAccent
+    val VioletAura = activeTheme.secondaryAccent
 
     LazyColumn(
         modifier = modifier
@@ -227,7 +228,7 @@ fun NearbyRadarView(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ElectricCyan,
-                            contentColor = CyberBlack
+                            contentColor = Color.White
                         ),
                         modifier = Modifier
                             .height(52.dp)
@@ -293,15 +294,17 @@ fun NearbyRadarView(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val center = Offset(size.width / 2f, size.height / 2f - 8.dp.toPx())
                     val maxR = size.minDimension / 2f - 10.dp.toPx()
+                    val radarRim = if (activeTheme.isLightMode) activeTheme.primaryAccent else Color.White
+                    val radarTint = activeTheme.secondaryAccent
 
-                    // Refractive WWDC25 frosted white-ice concentric glass locate rings
+                    // Refractive frosted glass locate rings (visible on both Light and Dark)
                     listOf(0.44f, 0.68f, 0.92f).forEachIndexed { idx, frac ->
                         val r = maxR * frac
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.10f - idx * 0.025f),
-                                    Color(0xFFBAE6FD).copy(alpha = 0.08f - idx * 0.02f),
+                                    radarRim.copy(alpha = (if (activeTheme.isLightMode) 0.08f else 0.10f) - idx * 0.02f),
+                                    radarTint.copy(alpha = 0.07f - idx * 0.018f),
                                     Color.Transparent
                                 ),
                                 center = center,
@@ -313,9 +316,9 @@ fun NearbyRadarView(
                         drawCircle(
                             brush = Brush.linearGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = if (idx == 0) 0.62f else 0.36f),
-                                    Color(0xFFBAE6FD).copy(alpha = 0.42f),
-                                    Color.White.copy(alpha = 0.22f)
+                                    radarRim.copy(alpha = if (idx == 0) 0.55f else 0.34f),
+                                    radarTint.copy(alpha = 0.36f),
+                                    radarRim.copy(alpha = 0.20f)
                                 ),
                                 start = Offset(center.x - r, center.y - r),
                                 end = Offset(center.x + r, center.y + r)
@@ -356,7 +359,7 @@ fun NearbyRadarView(
                             Icon(
                                 imageVector = if (isPeerComputer) Icons.Default.Computer else Icons.Default.PhoneAndroid,
                                 contentDescription = peer.name,
-                                tint = Color.White,
+                                tint = if (activeTheme.isLightMode) activeTheme.primaryAccent else Color.White,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -632,16 +635,16 @@ fun NearbyPeerRow(
                 tintColor = Color(0xFF5EEAD4),
                 secondaryColor = ElectricCyan
             ) {
-                Icon(
-                    imageVector = when {
-                        isComputer -> Icons.Default.Computer
-                        peer.deviceType == DeviceType.TABLET -> Icons.Default.TabletAndroid
-                        else -> Icons.Default.PhoneAndroid
-                    },
-                    contentDescription = deviceTypeTag,
-                    tint = TextPrimary,
-                    modifier = Modifier.size(26.dp)
-                )
+                    Icon(
+                        imageVector = when {
+                            isComputer -> Icons.Default.Computer
+                            peer.deviceType == DeviceType.TABLET -> Icons.Default.TabletAndroid
+                            else -> Icons.Default.PhoneAndroid
+                        },
+                        contentDescription = deviceTypeTag,
+                        tint = if (com.example.ui.theme.ActiveBeamThemeState.current.isLightMode) com.example.ui.theme.ActiveBeamThemeState.current.primaryAccent else TextPrimary,
+                        modifier = Modifier.size(26.dp)
+                    )
             }
 
             Spacer(modifier = Modifier.width(14.dp))
@@ -723,7 +726,7 @@ fun NearbyPeerRow(
         GlassLiquidIconOrb(
             size = 38.dp,
             cornerRadius = 12.dp,
-            tintColor = if (isFavorite) Color(0xFF5EEAD4) else ElectricCyan,
+            tintColor = if (isFavorite) com.example.ui.theme.ActiveBeamThemeState.current.primaryAccent else ElectricCyan,
             secondaryColor = RadiantPurple
         ) {
             IconButton(
@@ -735,7 +738,7 @@ fun NearbyPeerRow(
                 Icon(
                     imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = "Favorite",
-                    tint = if (isFavorite) Color(0xFF5EEAD4) else TextPrimary.copy(alpha = 0.85f),
+                    tint = if (isFavorite) com.example.ui.theme.ActiveBeamThemeState.current.primaryAccent else TextPrimary.copy(alpha = 0.85f),
                     modifier = Modifier.size(19.dp)
                 )
             }

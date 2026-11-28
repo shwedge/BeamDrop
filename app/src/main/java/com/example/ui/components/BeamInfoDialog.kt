@@ -56,7 +56,7 @@ fun BeamInfoDialog(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ElectricCyan,
-                    contentColor = CyberBlack
+                    contentColor = androidx.compose.ui.graphics.Color.White
                 )
             ) {
                 Text(text = "Got It", fontWeight = FontWeight.Bold)

@@ -8,25 +8,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
-// Unified Apple Liquid Glass (iOS 26 / macOS Tahoe) Base Palette
-val CyberBlack = Color(0xFF0A0D12)      // Deep Neutral Obsidian Backdrop
-val DeepNavy = Color(0xFF12161F)        // Frosted Graphite Glass Sheet Base
-val CardNavy = Color(0xFF1A202C)        // Translucent Neutral Smoked Glass
-val SurfaceElevated = Color(0xFF232A38) // Elevated Liquid Glass Pill
-val BorderSubtle = Color(0xFFE2E8F0)    // Crisp Specular Hairline Rim
+// Neutral Dark Obsidian used for dark overlays & scrims (always dark)
+val CyberBlack = Color(0xFF0A0D12)
 
-// Apple Liquid Glass Accents (Restrained System Blue + Crystal White)
-val ElectricCyan = Color(0xFF0A84FF)    // Apple System Blue
-val NeonTeal = Color(0xFF64D2FF)        // Crisp Ice Specular Blue
-val RadiantPurple = Color(0xFF0A84FF)   // Unified System Blue
-val DeepViolet = Color(0xFF007AFF)      // Pure iOS AirDrop Blue
-val SolarAmber = Color(0xFFE5F0FF)      // Frosted Crystal Specular Shimmer
-val VividBlue = Color(0xFF0A84FF)       // iOS System Active Blue
+// Snapshot-reactive Apple Liquid Glass Surface & Typography Palette (adapts dynamically to Light / Dark / System)
+val DeepNavy: Color get() = ActiveBeamThemeState.current.deepNavyColor
+val CardNavy: Color get() = ActiveBeamThemeState.current.cardBaseColor
+val SurfaceElevated: Color get() = ActiveBeamThemeState.current.surfaceElevatedColor
+val BorderSubtle: Color get() = ActiveBeamThemeState.current.cardBorderColor
 
-// Frosted Pure-White Typography & Contrast
-val TextPrimary = Color(0xFFF8FAFC)
-val TextSecondary = Color(0xFFCBD5E1)
-val TextTertiary = Color(0xFF94A3B8)
+// Apple Liquid Glass Accents (System Blue + Crystal Specular)
+val ElectricCyan: Color get() = ActiveBeamThemeState.current.primaryAccent
+val NeonTeal: Color get() = ActiveBeamThemeState.current.secondaryAccent
+val RadiantPurple: Color get() = ActiveBeamThemeState.current.primaryAccent
+val DeepViolet: Color get() = ActiveBeamThemeState.current.primaryAccent
+val SolarAmber: Color get() = Color(0xFFE5F0FF)
+val VividBlue: Color get() = ActiveBeamThemeState.current.primaryAccent
+
+// Dynamic Contrast Typography (Light Mode: crisp Slate/Obsidian; Dark Mode: frosted White/Slate)
+val TextPrimary: Color get() = ActiveBeamThemeState.current.textPrimary
+val TextSecondary: Color get() = ActiveBeamThemeState.current.textSecondary
+val TextTertiary: Color get() = ActiveBeamThemeState.current.textTertiary
 
 // Status
 val SuccessGreen = Color(0xFF34D399)
@@ -35,10 +37,8 @@ val ErrorRed = Color(0xFFF87171)
 val CoralRed = Color(0xFFFB7185)
 
 /**
- * Dynamic Theme & Color Palette state so that changing "Theme" (e.g. "iOS 26 Clear", "Dark", "Midnight", "System")
- * or "Color" (e.g. "LocalSend", "iOS 26 Clear", "Sapphire Blue", "Royal Violet", "Emerald Glass",
- * "Sunset Rose", "Cyber Gold", "Crimson Ruby", "Arctic Cyan") immediately updates all glass cards,
- * pills, icon squircles, and atmospheric backgrounds across the entire app.
+ * Unified Apple Liquid Glass visual state shared across all Compose screens and Canvas layers.
+ * Automatically tracks System, Dark, and Light appearance modes.
  */
 data class BeamVisualTheme(
     val themeMode: String = "System",
@@ -47,8 +47,14 @@ data class BeamVisualTheme(
     val isLightMode: Boolean = false,
     val primaryAccent: Color = Color(0xFF0A84FF),
     val secondaryAccent: Color = Color(0xFF64D2FF),
+    val deepNavyColor: Color = Color(0xFF12161F),
     val cardBaseColor: Color = Color(0xFF181D27),
-    val pillBaseColor: Color = Color(0xFF222836),
+    val surfaceElevatedColor: Color = Color(0xFF232A38),
+    val pillBaseColor: Color = Color(0xFF222938),
+    val cardBorderColor: Color = Color(0xFF334155),
+    val textPrimary: Color = Color(0xFFF8FAFC),
+    val textSecondary: Color = Color(0xFFCBD5E1),
+    val textTertiary: Color = Color(0xFF94A3B8),
     val glassWhiteFrostAlpha: Float = 0.14f,
     val glassRimAlpha: Float = 0.42f,
     val backdropStops: List<Color> = listOf(
@@ -66,8 +72,18 @@ object ActiveBeamThemeState {
     var current by mutableStateOf(BeamVisualTheme())
         private set
 
-    fun update(themeMode: String, colorTheme: String) {
-        val isLight = themeMode.equals("Light", ignoreCase = true)
+    private var cachedSystemDark: Boolean = true
+
+    fun update(themeMode: String, colorTheme: String, isSystemDark: Boolean? = null) {
+        if (isSystemDark != null) {
+            cachedSystemDark = isSystemDark
+        }
+        val effectiveSystemDark = isSystemDark ?: cachedSystemDark
+        val isLight = when {
+            themeMode.equals("Light", ignoreCase = true) -> true
+            themeMode.equals("Dark", ignoreCase = true) -> false
+            else -> !effectiveSystemDark
+        }
         val isIosClear = !isLight
 
         val primary = if (isLight) Color(0xFF007AFF) else Color(0xFF0A84FF)
@@ -76,8 +92,8 @@ object ActiveBeamThemeState {
         val finalBackdrop = if (isLight) {
             listOf(
                 Color(0xFFF2F5F9),
-                Color(0xFFE8EEF5),
-                Color(0xFFEEF2F7),
+                Color(0xFFEBF0F7),
+                Color(0xFFEEF2F8),
                 Color(0xFFF8FAFC)
             )
         } else {
@@ -89,8 +105,14 @@ object ActiveBeamThemeState {
             )
         }
 
+        val deepBg = if (isLight) Color(0xFFE8EDF4) else Color(0xFF12161F)
         val cardBase = if (isLight) Color(0xFFFFFFFF) else Color(0xFF181D27)
-        val pillBase = if (isLight) Color(0xFFEFF3F8) else Color(0xFF222938)
+        val elevated = if (isLight) Color(0xFFEFF3F8) else Color(0xFF232A38)
+        val pillBase = if (isLight) Color(0xFFE4ECF4) else Color(0xFF222938)
+        val border = if (isLight) Color(0xFFCBD5E1) else Color(0xFF334155)
+        val txtPrimary = if (isLight) Color(0xFF0F172A) else Color(0xFFF8FAFC)
+        val txtSecondary = if (isLight) Color(0xFF475569) else Color(0xFFCBD5E1)
+        val txtTertiary = if (isLight) Color(0xFF64748B) else Color(0xFF94A3B8)
 
         current = BeamVisualTheme(
             themeMode = themeMode,
@@ -99,9 +121,15 @@ object ActiveBeamThemeState {
             isLightMode = isLight,
             primaryAccent = primary,
             secondaryAccent = secondary,
+            deepNavyColor = deepBg,
             cardBaseColor = cardBase,
+            surfaceElevatedColor = elevated,
             pillBaseColor = pillBase,
-            glassWhiteFrostAlpha = if (isLight) 0.72f else 0.14f,
+            cardBorderColor = border,
+            textPrimary = txtPrimary,
+            textSecondary = txtSecondary,
+            textTertiary = txtTertiary,
+            glassWhiteFrostAlpha = if (isLight) 0.78f else 0.14f,
             glassRimAlpha = if (isLight) 0.90f else 0.38f,
             backdropStops = finalBackdrop
         )

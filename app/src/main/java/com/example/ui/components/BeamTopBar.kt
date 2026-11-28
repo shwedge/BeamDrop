@@ -109,12 +109,19 @@ fun BeamTopBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Interactive NFC Scan Pill
+            val pillIconColor = when {
+                isNfcScanning -> primaryAccent
+                activeTheme.isLightMode -> TextPrimary
+                else -> Color.White
+            }
+            val orbIconColor = if (activeTheme.isLightMode) primaryAccent else Color.White
+
             Row(
                 modifier = Modifier
                     .glassLiquidPill(
                         cornerRadius = 18.dp,
                         tintColor = if (isNfcScanning) primaryAccent else secondaryAccent,
-                        baseColor = if (isNfcScanning) Color(0xFF1F4B46) else activeTheme.pillBaseColor
+                        baseColor = activeTheme.pillBaseColor
                     )
                     .clickable { onNfcScanClick() }
                     .padding(horizontal = 11.dp, vertical = 8.dp)
@@ -124,7 +131,7 @@ fun BeamTopBar(
                 Icon(
                     imageVector = Icons.Default.Nfc,
                     contentDescription = "NFC Scan",
-                    tint = if (isNfcScanning) primaryAccent else Color.White,
+                    tint = pillIconColor,
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -132,7 +139,7 @@ fun BeamTopBar(
                     text = if (isNfcScanning) "Scanning" else "NFC",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (isNfcScanning) primaryAccent else Color.White,
+                    color = pillIconColor,
                     maxLines = 1
                 )
             }
@@ -153,7 +160,7 @@ fun BeamTopBar(
                     Icon(
                         imageVector = Icons.Default.QrCode,
                         contentDescription = "Receive Mode & QR",
-                        tint = Color.White,
+                        tint = orbIconColor,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -175,7 +182,7 @@ fun BeamTopBar(
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = "How It Works",
-                        tint = Color.White,
+                        tint = orbIconColor,
                         modifier = Modifier.size(19.dp)
                     )
                 }

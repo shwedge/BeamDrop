@@ -81,10 +81,11 @@ fun Modifier.glassLiquidCard(
     baseAlpha: Float = 0.42f
 ): Modifier = composed {
     val activeTheme = ActiveBeamThemeState.current
+    val isLight = activeTheme.isLightMode
     val isClear = activeTheme.isIos26ClearMode
     val dynamicPrimary = activeTheme.primaryAccent
-    val dynamicSecondary = activeTheme.secondaryAccent
-    val resolvedBaseColor = if (isClear) activeTheme.cardBaseColor else baseColor
+    val resolvedBaseColor = activeTheme.cardBaseColor
+    val borderColor = activeTheme.cardBorderColor
     val frostAlpha = activeTheme.glassWhiteFrostAlpha
     val rimAlpha = activeTheme.glassRimAlpha
 
@@ -95,19 +96,27 @@ fun Modifier.glassLiquidCard(
             val w = size.width
             val h = size.height
             val effectiveBaseAlpha = when {
-                isClear -> 0.28f
-                baseAlpha >= 0.90f -> 0.78f
-                else -> baseAlpha.coerceIn(0.28f, 0.52f)
+                isLight -> 0.88f
+                isClear -> 0.54f
+                baseAlpha >= 0.90f -> 0.82f
+                else -> baseAlpha.coerceIn(0.45f, 0.72f)
             }
 
-            // Smoky-clear iOS 26 Control Center frosted glass fill
+            // Neutral Apple iOS 26 Control Center frosted glass fill
             val glassBodyBrush = Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = frostAlpha),
-                    resolvedBaseColor.copy(alpha = effectiveBaseAlpha),
-                    activeTheme.cardBaseColor.copy(alpha = effectiveBaseAlpha + 0.05f),
-                    dynamicPrimary.copy(alpha = if (isClear) 0.18f else 0.12f)
-                ),
+                colors = if (isLight) {
+                    listOf(
+                        Color.White.copy(alpha = 0.96f),
+                        resolvedBaseColor.copy(alpha = effectiveBaseAlpha),
+                        activeTheme.pillBaseColor.copy(alpha = 0.68f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = frostAlpha * 0.65f),
+                        resolvedBaseColor.copy(alpha = effectiveBaseAlpha),
+                        activeTheme.deepNavyColor.copy(alpha = (effectiveBaseAlpha + 0.14f).coerceAtMost(0.92f))
+                    )
+                },
                 start = Offset.Zero,
                 end = Offset(w, h)
             )
@@ -115,10 +124,10 @@ fun Modifier.glassLiquidCard(
             // Subtle inner glass refraction cushion along the top-left and bottom-right
             val innerCushionBrush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (isClear) 0.42f else 0.24f),
+                    Color.White.copy(alpha = if (isLight) 0.75f else 0.24f),
                     Color.Transparent,
                     Color.Transparent,
-                    Color.White.copy(alpha = if (isClear) 0.26f else 0.14f)
+                    Color.White.copy(alpha = if (isLight) 0.45f else 0.14f)
                 ),
                 start = Offset.Zero,
                 end = Offset(w, h)
@@ -126,22 +135,31 @@ fun Modifier.glassLiquidCard(
 
             val topLensSheen = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (isClear) 0.26f else 0.14f),
-                    Color.White.copy(alpha = if (isClear) 0.09f else 0.04f),
+                    Color.White.copy(alpha = if (isLight) 0.42f else 0.12f),
+                    Color.White.copy(alpha = if (isLight) 0.12f else 0.03f),
                     Color.Transparent
                 ),
                 startY = 0f,
                 endY = (h * 0.45f).coerceAtLeast(1f)
             )
 
-            // Crisp iOS 26 corner-weighted white specular border
+            // Crisp corner-weighted specular border (slate-tinted rim in Light mode so cards stand out cleanly)
             val outerCrystalRim = Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = rimAlpha),
-                    Color.White.copy(alpha = if (isClear) 0.42f else 0.26f),
-                    dynamicPrimary.copy(alpha = 0.34f),
-                    Color.White.copy(alpha = if (isClear) 0.78f else 0.58f)
-                ),
+                colors = if (isLight) {
+                    listOf(
+                        Color.White,
+                        borderColor.copy(alpha = 0.92f),
+                        dynamicPrimary.copy(alpha = 0.24f),
+                        borderColor.copy(alpha = 0.85f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = rimAlpha),
+                        Color.White.copy(alpha = 0.22f),
+                        dynamicPrimary.copy(alpha = 0.26f),
+                        Color.White.copy(alpha = 0.42f)
+                    )
+                },
                 start = Offset.Zero,
                 end = Offset(w, h)
             )
@@ -164,13 +182,13 @@ fun Modifier.glassLiquidCard(
                         topLeft = Offset(insetPx, insetPx),
                         size = Size(w - insetPx * 2f, h - insetPx * 2f),
                         cornerRadius = CornerRadius(innerCorner, innerCorner),
-                        style = Stroke(width = 1.4.dp.toPx())
+                        style = Stroke(width = 1.2.dp.toPx())
                     )
                 }
                 drawRoundRect(
                     brush = outerCrystalRim,
                     cornerRadius = CornerRadius(radiusPx, radiusPx),
-                    style = Stroke(width = if (isClear) 1.35.dp.toPx() else 1.1.dp.toPx())
+                    style = Stroke(width = if (isLight) 1.25.dp.toPx() else 1.15.dp.toPx())
                 )
             }
         }
@@ -178,7 +196,7 @@ fun Modifier.glassLiquidCard(
 
 /**
  * Apple iOS 26 Control Center & Settings Pill Modifier.
- * Reacts to `ActiveBeamThemeState.current` so Theme = "iOS 26 Clear" and Color themes update all pills.
+ * Adapts smoothly to Light and Dark Liquid Glass appearance modes.
  */
 fun Modifier.glassLiquidPill(
     cornerRadius: Dp = 12.dp,
@@ -186,29 +204,46 @@ fun Modifier.glassLiquidPill(
     baseColor: Color = Color(0xFF28423F)
 ): Modifier = composed {
     val activeTheme = ActiveBeamThemeState.current
-    val isClear = activeTheme.isIos26ClearMode
+    val isLight = activeTheme.isLightMode
     val dynamicPrimary = activeTheme.primaryAccent
-    val resolvedBase = if (isClear) activeTheme.pillBaseColor else baseColor
+    val resolvedBase = activeTheme.pillBaseColor
+    val borderColor = activeTheme.cardBorderColor
 
     this
         .clip(RoundedCornerShape(cornerRadius))
         .drawWithCache {
             val radiusPx = cornerRadius.toPx()
             val bodyBrush = Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = if (isClear) 0.36f else 0.22f),
-                    resolvedBase.copy(alpha = if (isClear) 0.42f else 0.58f),
-                    dynamicPrimary.copy(alpha = 0.22f)
-                ),
+                colors = if (isLight) {
+                    listOf(
+                        Color.White.copy(alpha = 0.92f),
+                        resolvedBase.copy(alpha = 0.95f),
+                        dynamicPrimary.copy(alpha = 0.08f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.14f),
+                        resolvedBase.copy(alpha = 0.72f),
+                        dynamicPrimary.copy(alpha = 0.14f)
+                    )
+                },
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
             )
             val borderBrush = Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = if (isClear) 0.88f else 0.68f),
-                    dynamicPrimary.copy(alpha = 0.36f),
-                    Color.White.copy(alpha = if (isClear) 0.68f else 0.48f)
-                ),
+                colors = if (isLight) {
+                    listOf(
+                        Color.White,
+                        borderColor.copy(alpha = 0.95f),
+                        dynamicPrimary.copy(alpha = 0.25f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.45f),
+                        dynamicPrimary.copy(alpha = 0.28f),
+                        Color.White.copy(alpha = 0.25f)
+                    )
+                },
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
             )
@@ -220,15 +255,15 @@ fun Modifier.glassLiquidPill(
                 drawRoundRect(
                     brush = borderBrush,
                     cornerRadius = CornerRadius(radiusPx, radiusPx),
-                    style = Stroke(width = if (isClear) 1.25.dp.toPx() else 1.dp.toPx())
+                    style = Stroke(width = 1.1.dp.toPx())
                 )
             }
         }
 }
 
 /**
- * Apple iOS 26 Clear Glass App Icon Squircle / Control Center Orb (matches `images_6a1407ce.jpg` & `images_192676b6.jpg`).
- * Reacts to `ActiveBeamThemeState.current` for live Theme ("iOS 26 Clear") and Color changes.
+ * Apple iOS 26 Clear Glass App Icon Squircle / Control Center Orb.
+ * Adapts to Light & Dark modes with crisp contrast.
  */
 @Composable
 fun GlassLiquidIconOrb(
@@ -240,9 +275,10 @@ fun GlassLiquidIconOrb(
     content: @Composable BoxScope.() -> Unit
 ) {
     val activeTheme = ActiveBeamThemeState.current
-    val isClear = activeTheme.isIos26ClearMode
+    val isLight = activeTheme.isLightMode
     val dynamicPrimary = activeTheme.primaryAccent
     val dynamicSecondary = activeTheme.secondaryAccent
+    val borderColor = activeTheme.cardBorderColor
     val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
@@ -253,47 +289,59 @@ fun GlassLiquidIconOrb(
                 val w = this.size.width
                 val h = this.size.height
 
-                // Smoky-clear iOS 26 translucent icon body with subtle tint refraction
                 val squircleBody = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (isClear) 0.44f else 0.30f),
-                        dynamicPrimary.copy(alpha = 0.26f),
-                        activeTheme.cardBaseColor.copy(alpha = if (isClear) 0.34f else 0.52f),
-                        dynamicSecondary.copy(alpha = 0.22f)
-                    ),
+                    colors = if (isLight) {
+                        listOf(
+                            Color.White.copy(alpha = 0.96f),
+                            dynamicPrimary.copy(alpha = 0.14f),
+                            activeTheme.pillBaseColor.copy(alpha = 0.95f)
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = 0.24f),
+                            dynamicPrimary.copy(alpha = 0.22f),
+                            activeTheme.cardBaseColor.copy(alpha = 0.65f),
+                            dynamicSecondary.copy(alpha = 0.18f)
+                        )
+                    },
                     start = Offset(0f, 0f),
                     end = Offset(w, h)
                 )
 
-                // Top-left optical specular gloss
                 val topGloss = Brush.radialGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (isClear) 0.40f else 0.28f),
+                        Color.White.copy(alpha = if (isLight) 0.65f else 0.34f),
                         Color.Transparent
                     ),
                     center = Offset(w * 0.22f, h * 0.18f),
                     radius = w * 0.72f
                 )
 
-                // Inner pillowed glass cushion rim
                 val innerCushion = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (isClear) 0.52f else 0.38f),
+                        Color.White.copy(alpha = if (isLight) 0.75f else 0.38f),
                         Color.Transparent,
-                        Color.White.copy(alpha = if (isClear) 0.28f else 0.18f)
+                        Color.White.copy(alpha = if (isLight) 0.40f else 0.18f)
                     ),
                     start = Offset.Zero,
                     end = Offset(w, h)
                 )
 
-                // Crisp iOS 26 white specular outer rim (brightest at top-left & bottom-right corners)
                 val squircleRim = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (isClear) 0.96f else 0.88f),
-                        Color.White.copy(alpha = 0.36f),
-                        dynamicPrimary.copy(alpha = 0.40f),
-                        Color.White.copy(alpha = if (isClear) 0.84f else 0.72f)
-                    ),
+                    colors = if (isLight) {
+                        listOf(
+                            Color.White,
+                            borderColor.copy(alpha = 0.92f),
+                            dynamicPrimary.copy(alpha = 0.35f)
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = 0.75f),
+                            Color.White.copy(alpha = 0.28f),
+                            dynamicPrimary.copy(alpha = 0.36f),
+                            Color.White.copy(alpha = 0.58f)
+                        )
+                    },
                     start = Offset.Zero,
                     end = Offset(w, h)
                 )
@@ -317,13 +365,13 @@ fun GlassLiquidIconOrb(
                             topLeft = Offset(inset, inset),
                             size = Size(w - inset * 2f, h - inset * 2f),
                             cornerRadius = CornerRadius(innerR, innerR),
-                            style = Stroke(width = 1.4.dp.toPx())
+                            style = Stroke(width = 1.2.dp.toPx())
                         )
                     }
                     drawRoundRect(
                         brush = squircleRim,
                         cornerRadius = CornerRadius(rPx, rPx),
-                        style = Stroke(width = if (isClear) 1.35.dp.toPx() else 1.15.dp.toPx())
+                        style = Stroke(width = 1.2.dp.toPx())
                     )
                 }
             },
@@ -599,10 +647,11 @@ fun FluidAuroraRipple(
     isContactLocked: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val activeTheme = ActiveBeamThemeState.current
     val targetIntensity = if (isContactLocked) 1f else intensity.coerceIn(0f, 1f)
     val animatedIntensity by animateFloatAsState(
         targetValue = targetIntensity,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         label = "glass_liquid_top_intensity"
     )
 
@@ -615,7 +664,7 @@ fun FluidAuroraRipple(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2000, easing = LinearEasing),
+            animation = tween(durationMillis = 1900, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "wave_phase_rad"
@@ -626,12 +675,18 @@ fun FluidAuroraRipple(
             anchor = Offset(size.width * 0.5f, 0f),
             phase = wavePhase,
             intensity = animatedIntensity,
-            maxRadius = size.width * 0.58f
+            maxRadius = size.width * 0.72f,
+            isLightMode = activeTheme.isLightMode,
+            primaryAccent = activeTheme.primaryAccent,
+            secondaryAccent = activeTheme.secondaryAccent
         )
         drawTopGlassLiquidWave(
             phase = wavePhase,
             intensity = animatedIntensity,
-            isContactLocked = isContactLocked
+            isContactLocked = isContactLocked,
+            isLightMode = activeTheme.isLightMode,
+            primaryAccent = activeTheme.primaryAccent,
+            secondaryAccent = activeTheme.secondaryAccent
         )
     }
 }
@@ -680,10 +735,14 @@ fun AuraPathCanvasOverlay(
     auraPathState: AuraPathState,
     modifier: Modifier = Modifier
 ) {
+    val activeTheme = ActiveBeamThemeState.current
     val targetAlpha = if (auraPathState.isActive) 1f else 0f
     val overlayAlpha by animateFloatAsState(
         targetValue = targetAlpha,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        animationSpec = tween(
+            durationMillis = if (auraPathState.isActive) 240 else 420,
+            easing = FastOutSlowInEasing
+        ),
         label = "glass_liquid_overlay_alpha"
     )
 
@@ -694,13 +753,14 @@ fun AuraPathCanvasOverlay(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1750, easing = LinearEasing),
+            animation = tween(durationMillis = 1650, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "liquid_glass_wave_phase"
     )
 
     val direction = auraPathState.flowDirection.uppercase()
+    val progressScale = (0.72f + 0.28f * auraPathState.migrationProgress.coerceIn(0f, 1f)) * overlayAlpha
 
     Canvas(
         modifier = modifier
@@ -710,41 +770,59 @@ fun AuraPathCanvasOverlay(
         when (direction) {
             "LEFT" -> {
                 drawGlassLocateBeaconPulse(
-                    anchor = Offset(0f, size.height * 0.48f),
+                    anchor = Offset(0f, size.height * 0.46f),
                     phase = wavePhase,
-                    intensity = overlayAlpha,
-                    maxRadius = size.width * 0.62f
+                    intensity = progressScale,
+                    maxRadius = size.width * 0.78f,
+                    isLightMode = activeTheme.isLightMode,
+                    primaryAccent = activeTheme.primaryAccent,
+                    secondaryAccent = activeTheme.secondaryAccent
                 )
                 drawSideGlassLiquidWave(
                     isLeftEdge = true,
                     phase = wavePhase,
-                    intensity = overlayAlpha
+                    intensity = progressScale,
+                    isLightMode = activeTheme.isLightMode,
+                    primaryAccent = activeTheme.primaryAccent,
+                    secondaryAccent = activeTheme.secondaryAccent
                 )
             }
             "RIGHT" -> {
                 drawGlassLocateBeaconPulse(
-                    anchor = Offset(size.width, size.height * 0.48f),
+                    anchor = Offset(size.width, size.height * 0.46f),
                     phase = wavePhase,
-                    intensity = overlayAlpha,
-                    maxRadius = size.width * 0.62f
+                    intensity = progressScale,
+                    maxRadius = size.width * 0.78f,
+                    isLightMode = activeTheme.isLightMode,
+                    primaryAccent = activeTheme.primaryAccent,
+                    secondaryAccent = activeTheme.secondaryAccent
                 )
                 drawSideGlassLiquidWave(
                     isLeftEdge = false,
                     phase = wavePhase,
-                    intensity = overlayAlpha
+                    intensity = progressScale,
+                    isLightMode = activeTheme.isLightMode,
+                    primaryAccent = activeTheme.primaryAccent,
+                    secondaryAccent = activeTheme.secondaryAccent
                 )
             }
             else -> {
                 drawGlassLocateBeaconPulse(
                     anchor = Offset(size.width * 0.5f, 0f),
                     phase = wavePhase,
-                    intensity = overlayAlpha,
-                    maxRadius = size.width * 0.68f
+                    intensity = progressScale,
+                    maxRadius = size.width * 0.82f,
+                    isLightMode = activeTheme.isLightMode,
+                    primaryAccent = activeTheme.primaryAccent,
+                    secondaryAccent = activeTheme.secondaryAccent
                 )
                 drawTopGlassLiquidWave(
                     phase = wavePhase,
-                    intensity = overlayAlpha,
-                    isContactLocked = true
+                    intensity = progressScale,
+                    isContactLocked = true,
+                    isLightMode = activeTheme.isLightMode,
+                    primaryAccent = activeTheme.primaryAccent,
+                    secondaryAccent = activeTheme.secondaryAccent
                 )
             }
         }
@@ -760,6 +838,7 @@ fun NfcLiquidScanOverlay(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val activeTheme = ActiveBeamThemeState.current
     val scanAlpha by animateFloatAsState(
         targetValue = if (isScanning) 1f else 0f,
         animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
@@ -789,12 +868,18 @@ fun NfcLiquidScanOverlay(
                 anchor = Offset(size.width * 0.5f, 0f),
                 phase = scanProgress,
                 intensity = scanAlpha,
-                maxRadius = size.width * 0.82f
+                maxRadius = size.width * 0.82f,
+                isLightMode = activeTheme.isLightMode,
+                primaryAccent = activeTheme.primaryAccent,
+                secondaryAccent = activeTheme.secondaryAccent
             )
             drawTopGlassLiquidWave(
                 phase = scanProgress,
                 intensity = scanAlpha * 0.9f,
-                isContactLocked = true
+                isContactLocked = true,
+                isLightMode = activeTheme.isLightMode,
+                primaryAccent = activeTheme.primaryAccent,
+                secondaryAccent = activeTheme.secondaryAccent
             )
         }
 
@@ -835,7 +920,7 @@ fun NfcLiquidScanOverlay(
                         Icon(
                             imageVector = Icons.Default.Nfc,
                             contentDescription = "NFC Scanning",
-                            tint = Color.White,
+                            tint = if (activeTheme.isLightMode) activeTheme.primaryAccent else Color.White,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -881,23 +966,27 @@ private fun DrawScope.drawGlassLocateBeaconPulse(
     anchor: Offset,
     phase: Float,
     intensity: Float,
-    maxRadius: Float
+    maxRadius: Float,
+    isLightMode: Boolean = false,
+    primaryAccent: Color = Color(0xFF0A84FF),
+    secondaryAccent: Color = Color(0xFF64D2FF)
 ) {
     val normProgress = (phase / (2f * PI.toFloat())).coerceIn(0f, 1f)
+    val rimColor = if (isLightMode) primaryAccent else Color.White
+    val fillTint = if (isLightMode) primaryAccent else secondaryAccent
 
-    // Subtle transparent Liquid Glass lensing ripples (no neon glow, pure optical refraction)
-    for (ringIdx in 0 until 2) {
-        val ringProg = (normProgress + ringIdx * 0.5f) % 1f
-        val radius = maxRadius * (0.18f + 0.72f * ringProg)
-        val fade = (1f - ringProg) * (1f - ringProg * 0.35f) * intensity
+    // 3 staggered optical Liquid Glass lensing discs (refraction without neon glow)
+    for (ringIdx in 0 until 3) {
+        val ringProg = (normProgress + ringIdx * 0.333f) % 1f
+        val radius = maxRadius * (0.18f + 0.78f * ringProg)
+        val fade = (1f - ringProg) * (1f - ringProg * 0.28f) * intensity
 
-        // Subtle clear glass fill near the inner rim
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color.White.copy(alpha = 0.04f * fade),
-                    Color.White.copy(alpha = 0.11f * fade),
+                    fillTint.copy(alpha = (if (isLightMode) 0.05f else 0.06f) * fade),
+                    rimColor.copy(alpha = (if (isLightMode) 0.14f else 0.16f) * fade),
                     Color.Transparent
                 ),
                 center = anchor,
@@ -907,41 +996,45 @@ private fun DrawScope.drawGlassLocateBeaconPulse(
             center = anchor
         )
 
-        // Crisp 34° Specular White Glass Hairline Rim
         drawCircle(
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.52f * fade),
-                    Color.White.copy(alpha = 0.14f * fade),
-                    Color.Transparent,
-                    Color.White.copy(alpha = 0.42f * fade)
+                    rimColor.copy(alpha = (if (isLightMode) 0.58f else 0.76f) * fade),
+                    Color.White.copy(alpha = (if (isLightMode) 0.45f else 0.24f) * fade),
+                    fillTint.copy(alpha = 0.22f * fade),
+                    rimColor.copy(alpha = (if (isLightMode) 0.44f else 0.56f) * fade)
                 ),
                 start = Offset(anchor.x - radius, anchor.y - radius),
                 end = Offset(anchor.x + radius, anchor.y + radius)
             ),
             radius = radius,
             center = anchor,
-            style = Stroke(width = (1.3f - ringIdx * 0.3f).dp.toPx())
+            style = Stroke(width = (1.75f - ringIdx * 0.3f).dp.toPx())
         )
     }
 }
 
 /**
- * Draws a subtle, transparent Apple Liquid Glass refraction wave along the TOP edge of the screen.
+ * Draws a translucent Apple iOS 26 Liquid Glass refraction wave along the TOP edge of the screen.
  */
 private fun DrawScope.drawTopGlassLiquidWave(
     phase: Float,
     intensity: Float,
-    isContactLocked: Boolean
+    isContactLocked: Boolean,
+    isLightMode: Boolean = false,
+    primaryAccent: Color = Color(0xFF0A84FF),
+    secondaryAccent: Color = Color(0xFF64D2FF)
 ) {
     val w = size.width
-    val maxDepth = (if (isContactLocked) 34.dp else 26.dp).toPx() * intensity.coerceIn(0.2f, 1f)
+    val maxDepth = (if (isContactLocked) 66.dp else 46.dp).toPx() * intensity.coerceIn(0.25f, 1f)
     if (maxDepth <= 1f) return
+    val baseTint = if (isLightMode) primaryAccent else Color.White
+    val crestTint = if (isLightMode) primaryAccent else secondaryAccent
 
     for (layer in 0 until 2) {
         val layerPhase = phase + layer * 1.25f
-        val baseHeight = maxDepth * (0.88f - layer * 0.24f)
-        val amp = maxDepth * (0.20f - layer * 0.05f)
+        val baseHeight = maxDepth * (0.86f - layer * 0.24f)
+        val amp = maxDepth * (0.22f - layer * 0.05f)
         val steps = 28
         val stepX = w / steps
 
@@ -965,13 +1058,13 @@ private fun DrawScope.drawTopGlassLiquidWave(
             close()
         }
 
-        val alphaScale = (1f - layer * 0.30f) * intensity
+        val alphaScale = (1f - layer * 0.28f) * intensity
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.14f * alphaScale),
-                    Color.White.copy(alpha = 0.06f * alphaScale),
+                    baseTint.copy(alpha = (if (isLightMode) 0.16f else 0.20f) * alphaScale),
+                    crestTint.copy(alpha = (if (isLightMode) 0.09f else 0.10f) * alphaScale),
                     Color.Transparent
                 ),
                 startY = 0f,
@@ -1000,30 +1093,35 @@ private fun DrawScope.drawTopGlassLiquidWave(
             brush = Brush.horizontalGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color.White.copy(alpha = 0.28f * alphaScale),
-                    Color.White.copy(alpha = 0.58f * alphaScale),
-                    Color.White.copy(alpha = 0.28f * alphaScale),
+                    crestTint.copy(alpha = (if (isLightMode) 0.42f else 0.36f) * alphaScale),
+                    Color.White.copy(alpha = (if (isLightMode) 0.85f else 0.78f) * alphaScale),
+                    crestTint.copy(alpha = (if (isLightMode) 0.42f else 0.36f) * alphaScale),
                     Color.Transparent
                 )
             ),
-            style = Stroke(width = if (layer == 0) 1.4.dp.toPx() else 0.9.dp.toPx(), cap = StrokeCap.Round)
+            style = Stroke(width = if (layer == 0) 2.0.dp.toPx() else 1.2.dp.toPx(), cap = StrokeCap.Round)
         )
     }
 }
 
 /**
- * Draws a subtle, transparent Apple Liquid Glass refraction wave along the LEFT or RIGHT vertical screen edge.
+ * Draws a translucent Apple iOS 26 Liquid Glass refraction wave along the LEFT or RIGHT vertical screen edge.
  */
 private fun DrawScope.drawSideGlassLiquidWave(
     isLeftEdge: Boolean,
     phase: Float,
-    intensity: Float
+    intensity: Float,
+    isLightMode: Boolean = false,
+    primaryAccent: Color = Color(0xFF0A84FF),
+    secondaryAccent: Color = Color(0xFF64D2FF)
 ) {
     val w = size.width
     val h = size.height
-    val maxReach = 46.dp.toPx() * intensity.coerceIn(0.25f, 1f)
+    val maxReach = 74.dp.toPx() * intensity.coerceIn(0.28f, 1f)
     if (maxReach <= 1f) return
 
+    val baseTint = if (isLightMode) primaryAccent else Color.White
+    val crestTint = if (isLightMode) primaryAccent else secondaryAccent
     val edgeX = if (isLeftEdge) 0f else w
     val dirSign = if (isLeftEdge) 1f else -1f
 
@@ -1042,7 +1140,7 @@ private fun DrawScope.drawSideGlassLiquidWave(
             for (i in 1..steps) {
                 val y = i * stepY
                 val yFrac = i.toFloat() / steps
-                val envelope = sin(yFrac * PI.toFloat()).coerceIn(0.12f, 1f)
+                val envelope = sin(yFrac * PI.toFloat()).coerceIn(0.14f, 1f)
                 val angle = yFrac * 3f * PI.toFloat() - layerPhase
                 val offset = (baseReach + sin(angle) * amp + cos(angle * 0.6f + layerPhase) * (amp * 0.35f)) * envelope
                 val x = edgeX + dirSign * offset
@@ -1056,21 +1154,21 @@ private fun DrawScope.drawSideGlassLiquidWave(
             close()
         }
 
-        val alphaScale = (1f - layer * 0.30f) * intensity
+        val alphaScale = (1f - layer * 0.28f) * intensity
         drawPath(
             path = fillPath,
             brush = Brush.horizontalGradient(
                 colors = if (isLeftEdge) {
                     listOf(
-                        Color.White.copy(alpha = 0.14f * alphaScale),
-                        Color.White.copy(alpha = 0.05f * alphaScale),
+                        baseTint.copy(alpha = (if (isLightMode) 0.16f else 0.20f) * alphaScale),
+                        crestTint.copy(alpha = (if (isLightMode) 0.09f else 0.09f) * alphaScale),
                         Color.Transparent
                     )
                 } else {
                     listOf(
                         Color.Transparent,
-                        Color.White.copy(alpha = 0.05f * alphaScale),
-                        Color.White.copy(alpha = 0.14f * alphaScale)
+                        crestTint.copy(alpha = (if (isLightMode) 0.09f else 0.09f) * alphaScale),
+                        baseTint.copy(alpha = (if (isLightMode) 0.16f else 0.20f) * alphaScale)
                     )
                 },
                 startX = if (isLeftEdge) 0f else w - maxReach * 1.3f,
@@ -1085,7 +1183,7 @@ private fun DrawScope.drawSideGlassLiquidWave(
             for (i in 1..steps) {
                 val y = i * stepY
                 val yFrac = i.toFloat() / steps
-                val envelope = sin(yFrac * PI.toFloat()).coerceIn(0.12f, 1f)
+                val envelope = sin(yFrac * PI.toFloat()).coerceIn(0.14f, 1f)
                 val angle = yFrac * 3f * PI.toFloat() - layerPhase
                 val offset = (baseReach + sin(angle) * amp + cos(angle * 0.6f + layerPhase) * (amp * 0.35f)) * envelope
                 val x = edgeX + dirSign * offset
@@ -1101,13 +1199,13 @@ private fun DrawScope.drawSideGlassLiquidWave(
             brush = Brush.verticalGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color.White.copy(alpha = 0.28f * alphaScale),
-                    Color.White.copy(alpha = 0.58f * alphaScale),
-                    Color.White.copy(alpha = 0.28f * alphaScale),
+                    crestTint.copy(alpha = (if (isLightMode) 0.42f else 0.36f) * alphaScale),
+                    Color.White.copy(alpha = (if (isLightMode) 0.85f else 0.78f) * alphaScale),
+                    crestTint.copy(alpha = (if (isLightMode) 0.42f else 0.36f) * alphaScale),
                     Color.Transparent
                 )
             ),
-            style = Stroke(width = if (layer == 0) 1.4.dp.toPx() else 0.9.dp.toPx(), cap = StrokeCap.Round)
+            style = Stroke(width = if (layer == 0) 2.0.dp.toPx() else 1.2.dp.toPx(), cap = StrokeCap.Round)
         )
     }
 }

@@ -65,14 +65,14 @@ import com.example.ui.theme.NeonTeal
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
-// Exact pill & switch styling from the user's Settings reference screenshots (image_1177e953.png, image_a812a424.png, image_2fdad807.png)
-private val SettingsCardSurface = Color(0xFF141E1D)
-private val SettingsPillBg = Color(0xFF2B4643)
-private val SettingsToggleActiveTrack = Color(0xFF67E8D8)
-private val SettingsToggleActiveThumb = Color(0xFF0A2E2A)
-private val SettingsToggleInactiveTrack = Color(0xFF1A2524)
-private val SettingsToggleInactiveBorder = Color(0xFF8CA3A0)
-private val SettingsToggleInactiveThumb = Color(0xFF94A8A5)
+// Unified Apple Liquid Glass reactive Settings palette helpers
+private val SettingsCardSurface: Color get() = ActiveBeamThemeState.current.cardBaseColor
+private val SettingsPillBg: Color get() = ActiveBeamThemeState.current.pillBaseColor
+private val SettingsToggleActiveTrack: Color get() = ActiveBeamThemeState.current.primaryAccent
+private val SettingsToggleActiveThumb: Color get() = Color.White
+private val SettingsToggleInactiveTrack: Color get() = if (ActiveBeamThemeState.current.isLightMode) Color(0xFFCBD5E1) else Color(0xFF232A38)
+private val SettingsToggleInactiveBorder: Color get() = ActiveBeamThemeState.current.cardBorderColor
+private val SettingsToggleInactiveThumb: Color get() = if (ActiveBeamThemeState.current.isLightMode) Color.White else Color(0xFF94A3B8)
 
 @Composable
 fun BeamSettingsView(
@@ -253,7 +253,7 @@ fun BeamSettingsView(
                         Text(
                             text = if (isServerRunning) "Online • $localIpAddress:8988" else "Stopped • Tap ↻ to restart",
                             fontSize = 11.5.sp,
-                            color = if (isServerRunning) NeonTeal else TextSecondary
+                            color = if (isServerRunning) ActiveBeamThemeState.current.primaryAccent else TextSecondary
                         )
                     }
 
@@ -501,8 +501,8 @@ fun BeamSettingsView(
                 ) {
                     BeamDropSegmentedEmblem(
                         size = 52.dp,
-                        primaryColor = Color(0xFF2DD4BF),
-                        secondaryColor = Color(0xFF38BDF8)
+                        primaryColor = ActiveBeamThemeState.current.primaryAccent,
+                        secondaryColor = ActiveBeamThemeState.current.secondaryAccent
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
@@ -516,7 +516,7 @@ fun BeamSettingsView(
                             text = "by Sajjad Hossain Mridul",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = NeonTeal
+                            color = ActiveBeamThemeState.current.primaryAccent
                         )
                     }
                 }
@@ -549,7 +549,7 @@ fun BeamSettingsView(
                     Icon(
                         imageVector = Icons.Default.History,
                         contentDescription = "Changelog",
-                        tint = NeonTeal,
+                        tint = ActiveBeamThemeState.current.primaryAccent,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -557,7 +557,7 @@ fun BeamSettingsView(
                         text = "Changelog",
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = NeonTeal
+                        color = ActiveBeamThemeState.current.primaryAccent
                     )
                 }
             }
@@ -593,8 +593,8 @@ fun BeamSettingsView(
                         onValueChange = { draftName = it },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = NeonTeal,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.28f),
+                            focusedBorderColor = ActiveBeamThemeState.current.primaryAccent,
+                            unfocusedBorderColor = ActiveBeamThemeState.current.cardBorderColor,
                             focusedTextColor = TextPrimary,
                             unfocusedTextColor = TextPrimary
                         ),
@@ -609,8 +609,8 @@ fun BeamSettingsView(
                         showRenameDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonTeal,
-                        contentColor = CyberBlack
+                        containerColor = ActiveBeamThemeState.current.primaryAccent,
+                        contentColor = Color.White
                     )
                 ) {
                     Text("Save & Restart Server", fontWeight = FontWeight.Bold)
@@ -698,8 +698,8 @@ fun BeamSettingsView(
                 Button(
                     onClick = { showAboutDialog = false },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonTeal,
-                        contentColor = CyberBlack
+                        containerColor = ActiveBeamThemeState.current.primaryAccent,
+                        contentColor = Color.White
                     )
                 ) {
                     Text("Close", fontWeight = FontWeight.Bold)
@@ -783,7 +783,7 @@ fun BeamSettingsView(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ActiveBeamThemeState.current.primaryAccent,
-                        contentColor = CyberBlack
+                        contentColor = Color.White
                     ),
                     modifier = Modifier.testTag("donate_buymeacoffee_btn")
                 ) {
@@ -857,7 +857,7 @@ fun BeamSettingsView(
                     onClick = { showPrivacyDialog = false },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ElectricCyan,
-                        contentColor = CyberBlack
+                        contentColor = Color.White
                     )
                 ) {
                     Text("Got It", fontWeight = FontWeight.Bold)
@@ -896,8 +896,8 @@ fun BeamSettingsView(
                 Button(
                     onClick = { showChangelogDialog = false },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonTeal,
-                        contentColor = CyberBlack
+                        containerColor = ActiveBeamThemeState.current.primaryAccent,
+                        contentColor = Color.White
                     )
                 ) {
                     Text("Close", fontWeight = FontWeight.Bold)
@@ -1117,7 +1117,7 @@ private fun SettingsFolderActionRow(
                 .width(142.dp)
                 .glassLiquidPill(
                     cornerRadius = 10.dp,
-                    tintColor = NeonTeal,
+                    tintColor = ActiveBeamThemeState.current.primaryAccent,
                     baseColor = SettingsPillBg
                 )
                 .clickable { onClick() }
@@ -1164,7 +1164,7 @@ private fun SettingsButtonRow(
                 .height(44.dp)
                 .glassLiquidPill(
                     cornerRadius = 10.dp,
-                    tintColor = NeonTeal,
+                    tintColor = ActiveBeamThemeState.current.primaryAccent,
                     baseColor = SettingsPillBg
                 )
                 .clickable { onClick() }

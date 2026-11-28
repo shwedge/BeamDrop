@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.example.ui.components.TransferCompletionInfo
 import com.example.ui.theme.ActiveBeamThemeState
 import java.io.File
 import java.util.UUID
@@ -79,7 +80,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
     private val _themeMode = MutableStateFlow(prefs.getString("theme_mode", "System") ?: "System")
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
-    private val _colorTheme = MutableStateFlow(prefs.getString("color_theme", "LocalSend") ?: "LocalSend")
+    private val _colorTheme = MutableStateFlow(prefs.getString("color_theme", "Liquid Glass") ?: "Liquid Glass")
     val colorTheme: StateFlow<String> = _colorTheme.asStateFlow()
 
     private val _languageSetting = MutableStateFlow(prefs.getString("language_setting", "System") ?: "System")
@@ -215,6 +216,9 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
     private val _receivedTextPopup = MutableStateFlow<ReceivedTextPayload?>(null)
     val receivedTextPopup: StateFlow<ReceivedTextPayload?> = _receivedTextPopup.asStateFlow()
 
+    private val _completionBanner = MutableStateFlow<TransferCompletionInfo?>(null)
+    val completionBanner: StateFlow<TransferCompletionInfo?> = _completionBanner.asStateFlow()
+
     private val _saveFolderDisplayName = MutableStateFlow(RealTransferEngine.getSaveFolderDisplayName(application))
     val saveFolderDisplayName: StateFlow<String> = _saveFolderDisplayName.asStateFlow()
 
@@ -236,6 +240,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
     private var transferJob: Job? = null
     private var nfcScanJob: Job? = null
     private var directionalWavePreviewJob: Job? = null
+    private var waveSettleJob: Job? = null
 
     init {
         ActiveBeamThemeState.update(_themeMode.value, _colorTheme.value)
@@ -267,14 +272,25 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                         dismissCompleted()
                         return@collect
                     }
+                    if (remoteState.stateToken == "SWIPE" ||
+                        remoteState.fileName.isBlank() ||
+                        remoteState.fileName == "Liquid Glass Beam"
+                    ) {
+                        return@collect
+                    }
+                    if (!remoteState.isActive || remoteState.stateToken == "COMPLETED") {
+                        if (_transferState.value is TransferState.Idle) {
+                            finishTransferWaveSmoothly()
+                            _auraIntensity.value = 0f
+                        }
+                        return@collect
+                    }
+                    waveSettleJob?.cancel()
                     val targetOffset = measuredTargetPeerOffsets.values.firstOrNull()
                     _auraPathState.value = remoteState.copy(
                         sourceButtonOffset = measuredSourceButtonOffset,
                         targetDeviceOffset = targetOffset
                     )
-                    if (!remoteState.isActive && _transferState.value is TransferState.Idle) {
-                        _auraIntensity.value = 0f
-                    }
                 }
             }
         }
@@ -334,6 +350,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 is IncomingTransferEvent.Started -> {
+                    waveSettleJob?.cancel()
                     discoveryManager.setTransferActive(true)
                     activePeerIp = event.senderIp
                     _isContactLocked.value = false
@@ -496,8 +513,21 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
 
-                    // Immediately clear active progress indicator and queue upon completion
-                    dismissCompleted()
+                    if (event.savedFiles.isNotEmpty()) {
+                        val firstSaved = event.savedFiles.first()
+                        _completionBanner.value = TransferCompletionInfo(
+                            title = if (event.savedFiles.size > 1) "${event.savedFiles.size} Files Received" else "File Received",
+                            subtitle = "From ${event.senderName}",
+                            fileName = if (event.savedFiles.size > 1) "${event.savedFiles.size} items saved" else firstSaved.name,
+                            sizeBytes = event.totalBytes,
+                            savedFile = firstSaved,
+                            isReceived = true
+                        )
+                    }
+
+                    // Keep the Liquid Glass wave briefly so fast transfers complete smoothly
+                    dismissCompleted(keepWaveAlive = true)
+                    finishTransferWaveSmoothly()
                 }
                 is IncomingTransferEvent.Cancelled -> {
                     discoveryManager.setTransferActive(false)
@@ -892,15 +922,10 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun startPeerTransfer(peer: BeamPeer, flowDirection: String = "TOP") {
-        triggerDirectionalGlassWave(peer, flowDirection)
         val selectedFiles = _mediaItems.value.filter { it.isSelected }
-        val targetFiles = if (selectedFiles.isNotEmpty()) {
-            selectedFiles
-        } else {
-            val first = _mediaItems.value.firstOrNull() ?: return
-            listOf(first)
-        }
-        executeTransfer(peer, targetFiles, flowDirection)
+        if (selectedFiles.isEmpty()) return
+        triggerDirectionalGlassWave(peer, flowDirection)
+        executeTransfer(peer, selectedFiles, flowDirection)
     }
 
     /**
@@ -1089,9 +1114,21 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                     "COMPLETED"
                 )
 
-                // Immediately remove browsed/staged files, clear queue, and self-dismiss progress indicator
+                val firstSent = items.firstOrNull()
+                if (firstSent != null) {
+                    _completionBanner.value = TransferCompletionInfo(
+                        title = if (items.size > 1) "${items.size} Files Sent" else "File Sent",
+                        subtitle = "To ${peer.name}",
+                        fileName = if (items.size > 1) "${items.size} items" else firstSent.title,
+                        sizeBytes = items.sumOf { it.sizeBytes },
+                        isReceived = false
+                    )
+                }
+
+                // Immediately clear staged files, clear queue, and settle the glass wave smoothly
                 clearSelection()
-                dismissCompleted()
+                dismissCompleted(keepWaveAlive = true)
+                finishTransferWaveSmoothly()
             } catch (e: Exception) {
                 Log.e(tag, "Failed to send files: ${e.message}", e)
                 val isCancelled = e is kotlinx.coroutines.CancellationException
@@ -1420,12 +1457,37 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
         executeTransfer(peer, listOf(mediaItem))
     }
 
-    fun dismissCompleted() {
+    fun dismissCompletionBanner() {
+        _completionBanner.value = null
+    }
+
+    private fun finishTransferWaveSmoothly() {
+        waveSettleJob?.cancel()
+        val currentWave = _auraPathState.value
+        if (!currentWave.isActive) return
+        _auraPathState.value = currentWave.copy(
+            isActive = true,
+            migrationProgress = 1.0f,
+            stateToken = "COMPLETED_HOLD"
+        )
+        waveSettleJob = viewModelScope.launch {
+            delay(750L)
+            if (_transferState.value is TransferState.Idle) {
+                _auraPathState.value = AuraPathState(isActive = false)
+                _auraIntensity.value = 0f
+            }
+        }
+    }
+
+    fun dismissCompleted(keepWaveAlive: Boolean = false) {
         _transferQueue.value = emptyList()
         _isQueueExpanded.value = false
         _transferState.value = TransferState.Idle
-        _auraPathState.value = AuraPathState(isActive = false)
-        _auraIntensity.value = 0f
+        if (!keepWaveAlive) {
+            waveSettleJob?.cancel()
+            _auraPathState.value = AuraPathState(isActive = false)
+            _auraIntensity.value = 0f
+        }
         _isContactLocked.value = false
     }
 

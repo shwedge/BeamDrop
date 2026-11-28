@@ -75,7 +75,7 @@ fun TransferHistoryView(
     onRetryTransfer: (TransferRecord) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val MintTeal = Color(0xFF5EEAD4)
+    val MintTeal = com.example.ui.theme.ActiveBeamThemeState.current.primaryAccent
 
     Column(
         modifier = modifier

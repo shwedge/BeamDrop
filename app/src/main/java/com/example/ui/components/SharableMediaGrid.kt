@@ -139,8 +139,9 @@ fun SharableMediaGrid(
     var targetedPeerId by remember { mutableStateOf<String?>(null) }
     val activeTargetPeer = nearbyPeers.firstOrNull { it.id == targetedPeerId } ?: nearbyPeers.firstOrNull()
 
-    val MintTeal = Color(0xFF7DD3FC)
-    val SelectionCardBg = Color(0xFF0E296B)
+    val activeTheme = com.example.ui.theme.ActiveBeamThemeState.current
+    val MintTeal = activeTheme.primaryAccent
+    val SelectionCardBg = activeTheme.cardBaseColor
 
     if (showTextDialog) {
         AlertDialog(
@@ -172,7 +173,7 @@ fun SharableMediaGrid(
                         }
                         showTextDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MintTeal, contentColor = CyberBlack)
+                    colors = ButtonDefaults.buttonColors(containerColor = MintTeal, contentColor = Color.White)
                 ) {
                     Text("Confirm", fontWeight = FontWeight.Bold)
                 }
@@ -217,7 +218,7 @@ fun SharableMediaGrid(
                         }
                         showManualIpDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MintTeal, contentColor = CyberBlack)
+                    colors = ButtonDefaults.buttonColors(containerColor = MintTeal, contentColor = Color.White)
                 ) {
                     Text("Connect", fontWeight = FontWeight.Bold)
                 }
@@ -490,10 +491,11 @@ private fun SelectionActionTile(
             tintColor = tintColor,
             secondaryColor = Color(0xFF38BDF8)
         ) {
+            val activeTheme = com.example.ui.theme.ActiveBeamThemeState.current
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = Color.White,
+                tint = if (activeTheme.isLightMode) activeTheme.primaryAccent else Color.White,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -730,8 +732,9 @@ private fun StagedFolderSwipeCard(
     val previewThresholdPx = remember(density) { with(density) { 12.dp.toPx() } }
     val determinedDirection = if (dragX >= 0f) "RIGHT" else "LEFT"
 
-    val MintTeal = Color(0xFF5EEAD4)
-    val SelectionCardBg = Color(0xFF1F3835)
+    val activeTheme = com.example.ui.theme.ActiveBeamThemeState.current
+    val MintTeal = activeTheme.primaryAccent
+    val SelectionCardBg = activeTheme.cardBaseColor
     val hasPlainTextItem = stagedItems.any { it.mimeType.contains("beamdrop-raw") || it.uri?.startsWith("beamtext://") == true }
 
     Column(
@@ -1077,7 +1080,7 @@ private fun StagedFolderSwipeCard(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ElectricCyan,
-                        contentColor = Color(0xFF0F1E1B)
+                        contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
