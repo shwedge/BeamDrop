@@ -885,35 +885,19 @@ private fun DrawScope.drawGlassLocateBeaconPulse(
 ) {
     val normProgress = (phase / (2f * PI.toFloat())).coerceIn(0f, 1f)
 
-    // Ambient sapphire-cyan refraction aura around the locate anchor
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.36f * intensity),
-                Color(0xFF7DD3FC).copy(alpha = 0.28f * intensity),
-                Color(0xFF2563EB).copy(alpha = 0.18f * intensity),
-                Color.Transparent
-            ),
-            center = anchor,
-            radius = maxRadius * 0.95f
-        ),
-        radius = maxRadius * 0.95f,
-        center = anchor
-    )
+    // Subtle transparent Liquid Glass lensing ripples (no neon glow, pure optical refraction)
+    for (ringIdx in 0 until 2) {
+        val ringProg = (normProgress + ringIdx * 0.5f) % 1f
+        val radius = maxRadius * (0.18f + 0.72f * ringProg)
+        val fade = (1f - ringProg) * (1f - ringProg * 0.35f) * intensity
 
-    // 3 Concentric Frosted White-Ice Glass Locate Discs (matching 3_circle1, 2_circle2, 1_person)
-    for (ringIdx in 0 until 3) {
-        val ringProg = (normProgress + ringIdx * 0.33f) % 1f
-        val radius = maxRadius * (0.14f + 0.78f * ringProg)
-        val fade = (1f - ringProg) * (1f - ringProg * 0.45f) * intensity
-
-        // Frosted milky-white translucent glass disc body
+        // Subtle clear glass fill near the inner rim
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.10f * fade),
-                    Color(0xFFE0F2FE).copy(alpha = 0.22f * fade),
-                    Color.White.copy(alpha = 0.38f * fade),
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.04f * fade),
+                    Color.White.copy(alpha = 0.11f * fade),
                     Color.Transparent
                 ),
                 center = anchor,
@@ -923,45 +907,27 @@ private fun DrawScope.drawGlassLocateBeaconPulse(
             center = anchor
         )
 
-        // Crisp 34° Specular White-Ice Glass Rim
+        // Crisp 34° Specular White Glass Hairline Rim
         drawCircle(
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.92f * fade),
-                    Color(0xFFBAE6FD).copy(alpha = 0.70f * fade),
-                    Color(0xFF60A5FA).copy(alpha = 0.45f * fade),
-                    Color.White.copy(alpha = 0.85f * fade)
+                    Color.White.copy(alpha = 0.52f * fade),
+                    Color.White.copy(alpha = 0.14f * fade),
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.42f * fade)
                 ),
                 start = Offset(anchor.x - radius, anchor.y - radius),
                 end = Offset(anchor.x + radius, anchor.y + radius)
             ),
             radius = radius,
             center = anchor,
-            style = Stroke(width = (2.4f - ringIdx * 0.4f).dp.toPx())
+            style = Stroke(width = (1.3f - ringIdx * 0.3f).dp.toPx())
         )
     }
-
-    // Central Glowing Milky-White Glass Core at the Locate Anchor
-    val corePulse = 1f + 0.12f * sin(phase)
-    val coreRadius = 22.dp.toPx() * corePulse
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.95f * intensity),
-                Color(0xFFE0F2FE).copy(alpha = 0.72f * intensity),
-                Color(0xFF38BDF8).copy(alpha = 0.30f * intensity),
-                Color.Transparent
-            ),
-            center = anchor,
-            radius = coreRadius * 1.8f
-        ),
-        radius = coreRadius * 1.8f,
-        center = anchor
-    )
 }
 
 /**
- * Draws a smooth, multi-layered Apple WWDC25 Liquid Glass fluid wave along the TOP edge of the screen.
+ * Draws a subtle, transparent Apple Liquid Glass refraction wave along the TOP edge of the screen.
  */
 private fun DrawScope.drawTopGlassLiquidWave(
     phase: Float,
@@ -969,27 +935,13 @@ private fun DrawScope.drawTopGlassLiquidWave(
     isContactLocked: Boolean
 ) {
     val w = size.width
-    val maxDepth = (if (isContactLocked) 58.dp else 44.dp).toPx() * intensity.coerceIn(0.2f, 1f)
+    val maxDepth = (if (isContactLocked) 34.dp else 26.dp).toPx() * intensity.coerceIn(0.2f, 1f)
     if (maxDepth <= 1f) return
 
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.30f * intensity),
-                Color(0xFF7DD3FC).copy(alpha = 0.24f * intensity),
-                Color(0xFF2563EB).copy(alpha = 0.12f * intensity),
-                Color.Transparent
-            ),
-            startY = 0f,
-            endY = maxDepth * 2.0f
-        ),
-        size = Size(w, maxDepth * 2.0f)
-    )
-
-    for (layer in 0 until 3) {
-        val layerPhase = phase + layer * 1.15f
-        val baseHeight = maxDepth * (0.85f - layer * 0.18f)
-        val amp = maxDepth * (0.24f - layer * 0.04f)
+    for (layer in 0 until 2) {
+        val layerPhase = phase + layer * 1.25f
+        val baseHeight = maxDepth * (0.88f - layer * 0.24f)
+        val amp = maxDepth * (0.20f - layer * 0.05f)
         val steps = 28
         val stepX = w / steps
 
@@ -1001,7 +953,7 @@ private fun DrawScope.drawTopGlassLiquidWave(
             for (i in 1..steps) {
                 val x = i * stepX
                 val angle = (i.toFloat() / steps) * 2f * PI.toFloat() + layerPhase
-                val y = baseHeight + sin(angle) * amp + cos(angle * 0.5f - layerPhase) * (amp * 0.45f)
+                val y = baseHeight + sin(angle) * amp + cos(angle * 0.5f - layerPhase) * (amp * 0.40f)
                 val midX = (prevX + x) * 0.5f
                 val midY = (prevY + y) * 0.5f
                 quadraticTo(prevX, prevY, midX, midY)
@@ -1013,57 +965,54 @@ private fun DrawScope.drawTopGlassLiquidWave(
             close()
         }
 
-        val alphaScale = (1f - layer * 0.25f) * intensity
+        val alphaScale = (1f - layer * 0.30f) * intensity
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.32f * alphaScale),
-                    Color(0xFFBAE6FD).copy(alpha = 0.24f * alphaScale),
-                    Color(0xFF3B82F6).copy(alpha = 0.12f * alphaScale),
+                    Color.White.copy(alpha = 0.14f * alphaScale),
+                    Color.White.copy(alpha = 0.06f * alphaScale),
                     Color.Transparent
                 ),
                 startY = 0f,
-                endY = baseHeight + amp * 1.5f
+                endY = baseHeight + amp * 1.4f
             )
         )
 
-        if (layer <= 1) {
-            val rimPath = Path().apply {
-                var prevX = 0f
-                var prevY = baseHeight + sin(layerPhase) * amp
-                moveTo(prevX, prevY)
-                for (i in 1..steps) {
-                    val x = i * stepX
-                    val angle = (i.toFloat() / steps) * 2f * PI.toFloat() + layerPhase
-                    val y = baseHeight + sin(angle) * amp + cos(angle * 0.5f - layerPhase) * (amp * 0.45f)
-                    val midX = (prevX + x) * 0.5f
-                    val midY = (prevY + y) * 0.5f
-                    quadraticTo(prevX, prevY, midX, midY)
-                    prevX = x
-                    prevY = y
-                }
-                lineTo(w, prevY)
+        val rimPath = Path().apply {
+            var prevX = 0f
+            var prevY = baseHeight + sin(layerPhase) * amp
+            moveTo(prevX, prevY)
+            for (i in 1..steps) {
+                val x = i * stepX
+                val angle = (i.toFloat() / steps) * 2f * PI.toFloat() + layerPhase
+                val y = baseHeight + sin(angle) * amp + cos(angle * 0.5f - layerPhase) * (amp * 0.40f)
+                val midX = (prevX + x) * 0.5f
+                val midY = (prevY + y) * 0.5f
+                quadraticTo(prevX, prevY, midX, midY)
+                prevX = x
+                prevY = y
             }
-            drawPath(
-                path = rimPath,
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFFBAE6FD).copy(alpha = 0.72f * alphaScale),
-                        Color.White.copy(alpha = 0.95f * alphaScale),
-                        Color(0xFFBAE6FD).copy(alpha = 0.72f * alphaScale),
-                        Color.Transparent
-                    )
-                ),
-                style = Stroke(width = if (layer == 0) 2.0.dp.toPx() else 1.2.dp.toPx(), cap = StrokeCap.Round)
-            )
+            lineTo(w, prevY)
         }
+        drawPath(
+            path = rimPath,
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.28f * alphaScale),
+                    Color.White.copy(alpha = 0.58f * alphaScale),
+                    Color.White.copy(alpha = 0.28f * alphaScale),
+                    Color.Transparent
+                )
+            ),
+            style = Stroke(width = if (layer == 0) 1.4.dp.toPx() else 0.9.dp.toPx(), cap = StrokeCap.Round)
+        )
     }
 }
 
 /**
- * Draws a smooth, multi-layered Apple WWDC25 Liquid Glass fluid wave along the LEFT or RIGHT vertical screen edge.
+ * Draws a subtle, transparent Apple Liquid Glass refraction wave along the LEFT or RIGHT vertical screen edge.
  */
 private fun DrawScope.drawSideGlassLiquidWave(
     isLeftEdge: Boolean,
@@ -1072,54 +1021,30 @@ private fun DrawScope.drawSideGlassLiquidWave(
 ) {
     val w = size.width
     val h = size.height
-    val maxReach = 118.dp.toPx() * intensity.coerceIn(0.25f, 1f)
+    val maxReach = 46.dp.toPx() * intensity.coerceIn(0.25f, 1f)
     if (maxReach <= 1f) return
 
     val edgeX = if (isLeftEdge) 0f else w
     val dirSign = if (isLeftEdge) 1f else -1f
 
-    drawRect(
-        brush = Brush.horizontalGradient(
-            colors = if (isLeftEdge) {
-                listOf(
-                    Color.White.copy(alpha = 0.34f * intensity),
-                    Color(0xFF7DD3FC).copy(alpha = 0.26f * intensity),
-                    Color(0xFF2563EB).copy(alpha = 0.12f * intensity),
-                    Color.Transparent
-                )
-            } else {
-                listOf(
-                    Color.Transparent,
-                    Color(0xFF2563EB).copy(alpha = 0.12f * intensity),
-                    Color(0xFF7DD3FC).copy(alpha = 0.26f * intensity),
-                    Color.White.copy(alpha = 0.34f * intensity)
-                )
-            },
-            startX = if (isLeftEdge) 0f else w - maxReach * 2.1f,
-            endX = if (isLeftEdge) maxReach * 2.1f else w
-        ),
-        topLeft = Offset(if (isLeftEdge) 0f else w - maxReach * 2.1f, 0f),
-        size = Size(maxReach * 2.1f, h)
-    )
-
-    for (layer in 0 until 3) {
-        val layerPhase = phase + layer * 1.2f
-        val baseReach = maxReach * (0.82f - layer * 0.18f)
-        val amp = maxReach * (0.26f - layer * 0.04f)
+    for (layer in 0 until 2) {
+        val layerPhase = phase + layer * 1.25f
+        val baseReach = maxReach * (0.86f - layer * 0.24f)
+        val amp = maxReach * (0.22f - layer * 0.05f)
         val steps = 32
         val stepY = h / steps
 
         val fillPath = Path().apply {
             moveTo(edgeX, 0f)
             var prevY = 0f
-            var prevX = edgeX + dirSign * (baseReach * 0.2f)
+            var prevX = edgeX + dirSign * (baseReach * 0.15f)
             lineTo(prevX, prevY)
             for (i in 1..steps) {
                 val y = i * stepY
                 val yFrac = i.toFloat() / steps
-                val envelope = sin(yFrac * PI.toFloat()).coerceIn(0.15f, 1f)
+                val envelope = sin(yFrac * PI.toFloat()).coerceIn(0.12f, 1f)
                 val angle = yFrac * 3f * PI.toFloat() - layerPhase
-                val offset = (baseReach + sin(angle) * amp + cos(angle * 0.6f + layerPhase) * (amp * 0.4f)) * envelope
+                val offset = (baseReach + sin(angle) * amp + cos(angle * 0.6f + layerPhase) * (amp * 0.35f)) * envelope
                 val x = edgeX + dirSign * offset
                 val midX = (prevX + x) * 0.5f
                 val midY = (prevY + y) * 0.5f
@@ -1131,63 +1056,59 @@ private fun DrawScope.drawSideGlassLiquidWave(
             close()
         }
 
-        val alphaScale = (1f - layer * 0.24f) * intensity
+        val alphaScale = (1f - layer * 0.30f) * intensity
         drawPath(
             path = fillPath,
             brush = Brush.horizontalGradient(
                 colors = if (isLeftEdge) {
                     listOf(
-                        Color.White.copy(alpha = 0.36f * alphaScale),
-                        Color(0xFFBAE6FD).copy(alpha = 0.26f * alphaScale),
-                        Color(0xFF3B82F6).copy(alpha = 0.12f * alphaScale),
+                        Color.White.copy(alpha = 0.14f * alphaScale),
+                        Color.White.copy(alpha = 0.05f * alphaScale),
                         Color.Transparent
                     )
                 } else {
                     listOf(
                         Color.Transparent,
-                        Color(0xFF3B82F6).copy(alpha = 0.12f * alphaScale),
-                        Color(0xFFBAE6FD).copy(alpha = 0.26f * alphaScale),
-                        Color.White.copy(alpha = 0.36f * alphaScale)
+                        Color.White.copy(alpha = 0.05f * alphaScale),
+                        Color.White.copy(alpha = 0.14f * alphaScale)
                     )
                 },
-                startX = if (isLeftEdge) 0f else w - maxReach * 1.4f,
-                endX = if (isLeftEdge) maxReach * 1.4f else w
+                startX = if (isLeftEdge) 0f else w - maxReach * 1.3f,
+                endX = if (isLeftEdge) maxReach * 1.3f else w
             )
         )
 
-        if (layer <= 1) {
-            val rimPath = Path().apply {
-                var prevY = 0f
-                var prevX = edgeX + dirSign * (baseReach * 0.2f)
-                moveTo(prevX, prevY)
-                for (i in 1..steps) {
-                    val y = i * stepY
-                    val yFrac = i.toFloat() / steps
-                    val envelope = sin(yFrac * PI.toFloat()).coerceIn(0.15f, 1f)
-                    val angle = yFrac * 3f * PI.toFloat() - layerPhase
-                    val offset = (baseReach + sin(angle) * amp + cos(angle * 0.6f + layerPhase) * (amp * 0.4f)) * envelope
-                    val x = edgeX + dirSign * offset
-                    val midX = (prevX + x) * 0.5f
-                    val midY = (prevY + y) * 0.5f
-                    quadraticTo(prevX, prevY, midX, midY)
-                    prevX = x
-                    prevY = y
-                }
+        val rimPath = Path().apply {
+            var prevY = 0f
+            var prevX = edgeX + dirSign * (baseReach * 0.15f)
+            moveTo(prevX, prevY)
+            for (i in 1..steps) {
+                val y = i * stepY
+                val yFrac = i.toFloat() / steps
+                val envelope = sin(yFrac * PI.toFloat()).coerceIn(0.12f, 1f)
+                val angle = yFrac * 3f * PI.toFloat() - layerPhase
+                val offset = (baseReach + sin(angle) * amp + cos(angle * 0.6f + layerPhase) * (amp * 0.35f)) * envelope
+                val x = edgeX + dirSign * offset
+                val midX = (prevX + x) * 0.5f
+                val midY = (prevY + y) * 0.5f
+                quadraticTo(prevX, prevY, midX, midY)
+                prevX = x
+                prevY = y
             }
-            drawPath(
-                path = rimPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFFBAE6FD).copy(alpha = 0.72f * alphaScale),
-                        Color.White.copy(alpha = 0.95f * alphaScale),
-                        Color(0xFFBAE6FD).copy(alpha = 0.72f * alphaScale),
-                        Color.Transparent
-                    )
-                ),
-                style = Stroke(width = if (layer == 0) 2.0.dp.toPx() else 1.2.dp.toPx(), cap = StrokeCap.Round)
-            )
         }
+        drawPath(
+            path = rimPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.28f * alphaScale),
+                    Color.White.copy(alpha = 0.58f * alphaScale),
+                    Color.White.copy(alpha = 0.28f * alphaScale),
+                    Color.Transparent
+                )
+            ),
+            style = Stroke(width = if (layer == 0) 1.4.dp.toPx() else 0.9.dp.toPx(), cap = StrokeCap.Round)
+        )
     }
 }
 

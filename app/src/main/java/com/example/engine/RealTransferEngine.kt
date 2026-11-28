@@ -140,50 +140,64 @@ class RealTransferEngine(private val context: Context) {
         }
 
         /**
-         * Saves a received staging file into the user's chosen folder (if a custom DocumentTree URI is set)
-         * AND into public device storage (Downloads/BeamDrop via MediaStore on API 29+ or public Downloads directory)
-         * so it is immediately accessible in the user's Files and Gallery apps.
+         * Saves a received staging file ONCE into either the user's chosen folder (if a custom DocumentTree URI is set)
+         * OR into public device storage (Downloads/BeamDrop via MediaStore on API 29+ or public Downloads directory).
+         * Never duplicates across both locations.
          */
         fun persistReceivedFileToDeviceStorage(context: Context, stagingFile: File): String {
             if (!stagingFile.exists()) return stagingFile.absolutePath
             val mimeType = resolveMimeType(stagingFile.name)
 
-            // 1. If user chose a custom save folder via OpenDocumentTree, write directly there first
+            // 1. If user chose a custom save folder via OpenDocumentTree, write ONLY there
             val customTreeUriStr = getCustomSaveTreeUri(context)
             if (!customTreeUriStr.isNullOrBlank()) {
                 try {
                     val treeUri = Uri.parse(customTreeUriStr)
                     val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
                     val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
-                    val createdUri = DocumentsContract.createDocument(
+
+                    // Avoid creating "file (1).ext" duplicates if the exact same file already exists
+                    val existingUri = findExistingDocumentUri(context, treeUri, treeDocId, stagingFile.name)
+                    val targetUri = existingUri ?: DocumentsContract.createDocument(
                         context.contentResolver,
                         parentDocUri,
                         mimeType,
                         stagingFile.name
                     )
-                    if (createdUri != null) {
-                        context.contentResolver.openOutputStream(createdUri)?.use { out ->
+                    if (targetUri != null) {
+                        context.contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
                             FileInputStream(stagingFile).use { input ->
                                 input.copyTo(out, 256 * 1024)
                             }
                         }
+                        return targetUri.toString()
                     }
                 } catch (e: Exception) {
                     Log.w("RealTransferEngine", "Custom folder save fallback to Downloads: ${e.message}")
                 }
             }
 
-            // 2. Also export to public Downloads/BeamDrop so it is always visible in device storage / Files app
+            // 2. Default save location (only when no custom folder is set or custom folder failed): public Downloads/BeamDrop
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val resolver = context.contentResolver
+                    val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    val existingMediaUri = findExistingMediaStoreDownload(resolver, collection, stagingFile.name)
+                    if (existingMediaUri != null) {
+                        resolver.openOutputStream(existingMediaUri, "wt")?.use { out ->
+                            FileInputStream(stagingFile).use { input ->
+                                input.copyTo(out, 256 * 1024)
+                            }
+                        }
+                        return existingMediaUri.toString()
+                    }
+
                     val values = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, stagingFile.name)
                         put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                         put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/BeamDrop")
                         put(MediaStore.MediaColumns.IS_PENDING, 1)
                     }
-                    val resolver = context.contentResolver
-                    val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                     val itemUri = resolver.insert(collection, values)
                     if (itemUri != null) {
                         resolver.openOutputStream(itemUri)?.use { out ->
@@ -194,6 +208,7 @@ class RealTransferEngine(private val context: Context) {
                         values.clear()
                         values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                         resolver.update(itemUri, values, null, null)
+                        return itemUri.toString()
                     }
                 } else {
                     @Suppress("DEPRECATION")
@@ -206,12 +221,64 @@ class RealTransferEngine(private val context: Context) {
                         stagingFile.copyTo(publicFile, overwrite = true)
                         MediaScannerConnection.scanFile(context, arrayOf(publicFile.absolutePath), arrayOf(mimeType), null)
                     }
+                    return publicFile.absolutePath
                 }
             } catch (e: Exception) {
                 Log.w("RealTransferEngine", "MediaStore Downloads export notice: ${e.message}")
             }
 
             return stagingFile.absolutePath
+        }
+
+        private fun findExistingDocumentUri(
+            context: Context,
+            treeUri: Uri,
+            parentDocId: String,
+            displayName: String
+        ): Uri? {
+            return try {
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+                val projection = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                )
+                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    while (cursor.moveToNext()) {
+                        val name = if (nameIdx != -1) cursor.getString(nameIdx) else null
+                        if (name == displayName && idIdx != -1) {
+                            val docId = cursor.getString(idIdx)
+                            return DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        }
+                    }
+                }
+                null
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun findExistingMediaStoreDownload(
+            resolver: android.content.ContentResolver,
+            collection: Uri,
+            displayName: String
+        ): Uri? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+            return try {
+                val projection = arrayOf(MediaStore.MediaColumns._ID)
+                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+                val selectionArgs = arrayOf(displayName, Environment.DIRECTORY_DOWNLOADS + "/BeamDrop/")
+                resolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
+                        return Uri.withAppendedPath(collection, id.toString())
+                    }
+                }
+                null
+            } catch (_: Exception) {
+                null
+            }
         }
 
         /**
@@ -519,10 +586,9 @@ class RealTransferEngine(private val context: Context) {
                     onEvent(IncomingTransferEvent.PeerHandshake("peer_$senderIp", senderName, senderIp, senderType))
                 }
 
-                val downloadsDir = File(
-                    context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir,
-                    "BeamDrop"
-                ).apply { if (!exists()) mkdirs() }
+                val downloadsDir = File(context.cacheDir, "beam_stage").apply {
+                    if (!exists()) mkdirs()
+                }
 
                 onEvent(IncomingTransferEvent.Started(senderName, senderIp, fileCount, declaredTotalBytes, flowDirection))
 

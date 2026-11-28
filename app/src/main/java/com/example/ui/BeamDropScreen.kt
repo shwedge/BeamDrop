@@ -139,14 +139,6 @@ fun BeamDropScreen(
             } catch (_: Exception) {}
 
             viewModel.setCustomSaveFolder(treeUri.toString(), folderLabel)
-
-            // If there is a freshly received file, also copy it immediately into the newly chosen folder
-            val recent = lastReceivedFile
-            if (recent != null && recent.exists()) {
-                coroutineScope.launch(Dispatchers.IO) {
-                    RealTransferEngine.persistReceivedFileToDeviceStorage(context, recent)
-                }
-            }
             Toast.makeText(context, "Save location set to: $folderLabel", Toast.LENGTH_SHORT).show()
         }
     }
