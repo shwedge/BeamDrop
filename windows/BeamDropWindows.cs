@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -28,12 +28,12 @@ using Microsoft.Win32;
 using Path = System.IO.Path;
 using SystemPath = System.Windows.Shapes.Path;
 
-[assembly: AssemblyTitle("BeamDrop â€” Universal Continuity & P2P File Sharing")]
-[assembly: AssemblyDescription("Official BeamDrop Continuity Desktop Application for Windows 10/11 â€” Developed by Sajjad Hossain Mridul")]
+[assembly: AssemblyTitle("BeamDrop — Universal Continuity & P2P File Sharing")]
+[assembly: AssemblyDescription("Official BeamDrop Continuity Desktop Application for Windows 10/11 — Developed by Sajjad Hossain Mridul")]
 [assembly: AssemblyConfiguration("Release")]
 [assembly: AssemblyCompany("Sajjad Hossain Mridul")]
 [assembly: AssemblyProduct("BeamDrop Continuity")]
-[assembly: AssemblyCopyright("Copyright Â© 2026 Sajjad Hossain Mridul. All rights reserved.")]
+[assembly: AssemblyCopyright("Copyright © 2026 Sajjad Hossain Mridul. All rights reserved.")]
 [assembly: AssemblyTrademark("Sajjad Hossain Mridul")]
 [assembly: AssemblyCulture("")]
 [assembly: ComVisible(false)]
@@ -601,7 +601,7 @@ namespace BeamDropWindows
             _downloadDir = downloadDir;
             _onTriggerScan = onTriggerScan;
 
-            Title = "BeamDrop â€” Network & Discovery Diagnostics";
+            Title = "BeamDrop — Network & Discovery Diagnostics";
             Width = 630;
             Height = 670;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -1112,7 +1112,7 @@ namespace BeamDropWindows
     {
         public SupportDonateDialog(bool isDark)
         {
-            Title = "Support & Donate â€” BeamDrop Continuity";
+            Title = "Support & Donate — BeamDrop Continuity";
             Width = 530;
             Height = 475;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -1136,7 +1136,7 @@ namespace BeamDropWindows
             var headerRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
             headerRow.Children.Add(new TextBlock
             {
-                Text = "â¤ï¸",
+                Text = "❤️",
                 FontSize = 22,
                 Margin = new Thickness(0, 0, 10, 0),
                 VerticalAlignment = VerticalAlignment.Center
@@ -1154,7 +1154,7 @@ namespace BeamDropWindows
             // Intro text matching Android BeamSettingsView
             stack.Children.Add(new TextBlock
             {
-                Text = "BeamDrop is built with passion by Sajjad Hossain Mridul and the BeamDrop Staff â€” 100% free, ad-free, and with zero cloud tracking.",
+                Text = "BeamDrop is built with passion by Sajjad Hossain Mridul and the BeamDrop Staff — 100% free, ad-free, and with zero cloud tracking.",
                 FontSize = 12.5,
                 Foreground = new SolidColorBrush(textMuted),
                 TextWrapping = TextWrapping.Wrap,
@@ -1183,7 +1183,7 @@ namespace BeamDropWindows
             });
             waysStack.Children.Add(new TextBlock
             {
-                Text = "â€¢ Sponsor Development: github.com/sponsors/shwedge\nâ€¢ Buy a Coffee for the Staff: buymeacoffee.com/sajjadhossainmridul\nâ€¢ Star & Share BeamDrop with friends on Android & Windows!",
+                Text = "• Sponsor Development: github.com/sponsors/shwedge\n• Buy a Coffee for the Staff: buymeacoffee.com/sajjadhossainmridul\n• Star & Share BeamDrop with friends on Android & Windows!",
                 FontSize = 12.5,
                 Foreground = new SolidColorBrush(textCol),
                 LineHeight = 20,
@@ -1205,7 +1205,7 @@ namespace BeamDropWindows
             };
             var bmcText = new TextBlock
             {
-                Text = "â˜• Buy Me a Coffee",
+                Text = "☕ Buy Me a Coffee",
                 FontWeight = FontWeights.Bold,
                 FontSize = 13,
                 Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
@@ -1226,7 +1226,7 @@ namespace BeamDropWindows
             };
             var ghText = new TextBlock
             {
-                Text = "â¤ï¸ GitHub Sponsors",
+                Text = "❤️ GitHub Sponsors",
                 FontWeight = FontWeights.Bold,
                 FontSize = 13,
                 Foreground = new SolidColorBrush(Colors.White),
@@ -1254,7 +1254,7 @@ namespace BeamDropWindows
             };
             var copyText = new TextBlock
             {
-                Text = "ðŸ“‹ Copy Donation Links",
+                Text = "📋 Copy Donation Links",
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(textCol),
@@ -1266,7 +1266,7 @@ namespace BeamDropWindows
                 try
                 {
                     Clipboard.SetText("Buy Me a Coffee: https://buymeacoffee.com/sajjadhossainmridul\nGitHub Sponsors: https://github.com/sponsors/shwedge");
-                    copyText.Text = "âœ“ Links Copied!";
+                    copyText.Text = "✓ Links Copied!";
                 }
                 catch { }
             };
@@ -1284,7 +1284,7 @@ namespace BeamDropWindows
             };
             var thankText = new TextBlock
             {
-                Text = "Thank You â™¥",
+                Text = "Thank You ♥",
                 FontWeight = FontWeights.Bold,
                 FontSize = 12.5,
                 Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
@@ -1327,7 +1327,7 @@ namespace BeamDropWindows
     {
         public AboutStaffDialog(bool isDark)
         {
-            Title = "About & Staff â€” BeamDrop Continuity";
+            Title = "About & Staff — BeamDrop Continuity";
             Width = 530;
             Height = 490;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -1351,7 +1351,7 @@ namespace BeamDropWindows
             var headerRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
             headerRow.Children.Add(new TextBlock
             {
-                Text = "ðŸ’§",
+                Text = "💧",
                 FontSize = 22,
                 Margin = new Thickness(0, 0, 10, 0),
                 VerticalAlignment = VerticalAlignment.Center
@@ -1406,7 +1406,7 @@ namespace BeamDropWindows
             });
             staffStack.Children.Add(new TextBlock
             {
-                Text = "â€¢ Sajjad Hossain Mridul â€” Founder, Lead Architect & Principal Developer\nâ€¢ BeamDrop Systems Engineering Staff â€” High-Speed TCP/UDP Socket Engine\nâ€¢ BeamDrop Liquid Glass Design Staff â€” iOS 26 Clear Glass & Continuity\nâ€¢ BeamDrop Security & QA Staff â€” Local LAN Verification & Code Signing",
+                Text = "• Sajjad Hossain Mridul — Founder, Lead Architect & Principal Developer\n• BeamDrop Systems Engineering Staff — High-Speed TCP/UDP Socket Engine\n• BeamDrop Liquid Glass Design Staff — iOS 26 Clear Glass & Continuity\n• BeamDrop Security & QA Staff — Local LAN Verification & Code Signing",
                 FontSize = 12,
                 Foreground = new SolidColorBrush(textCol),
                 LineHeight = 20,
@@ -1644,7 +1644,10 @@ namespace BeamDropWindows
         private StackPanel _sideStack;
         private Grid _contentHost;
         private TextBlock _brandText;
+        private TextBlock _subBrandText;
         private TextBlock _authorInfoText;
+        private Border _donateSidebarBtn;
+        private TextBlock _donateSidebarText;
 
         private Grid _receiveView;
         private ScrollViewer _sendView;
@@ -1841,22 +1844,40 @@ namespace BeamDropWindows
             Background = new SolidColorBrush(_currentBg);
             Foreground = new SolidColorBrush(_currentTextPrimary);
 
+            UpdateSidebarTheme();
+            ApplyTitleBarTheme(_isDarkMode);
+            RebuildViews();
+        }
+
+        private void UpdateSidebarTheme()
+        {
             if (_sidebar != null)
             {
                 _sidebar.Background = new SolidColorBrush(_currentSidebarBg);
-                _sidebar.BorderBrush = new SolidColorBrush(Color.FromArgb(40, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+                _sidebar.BorderBrush = new SolidColorBrush(_currentCardBorder);
             }
             if (_brandText != null)
             {
                 _brandText.Foreground = new SolidColorBrush(_currentTextPrimary);
             }
+            if (_subBrandText != null)
+            {
+                _subBrandText.Foreground = new SolidColorBrush(_currentMintAccent);
+            }
             if (_authorInfoText != null)
             {
                 _authorInfoText.Foreground = new SolidColorBrush(_currentTextSecondary);
             }
-
-            ApplyTitleBarTheme(_isDarkMode);
-            RebuildViews();
+            if (_donateSidebarBtn != null)
+            {
+                _donateSidebarBtn.Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)28 : (byte)22, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+                _donateSidebarBtn.BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)75 : (byte)85, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+            }
+            if (_donateSidebarText != null)
+            {
+                _donateSidebarText.Foreground = new SolidColorBrush(_currentTextPrimary);
+            }
+            UpdateNavButtonsState();
         }
 
         private void RebuildViews()
@@ -1874,6 +1895,16 @@ namespace BeamDropWindows
             _contentHost.Children.Add(_settingsView);
             _contentHost.Children.Add(_discreetTransferLayer);
             _contentHost.Children.Add(_completionToastCard);
+
+            if (_rootGrid != null)
+            {
+                if (_historyOverlayHost != null && _rootGrid.Children.Contains(_historyOverlayHost))
+                {
+                    _rootGrid.Children.Remove(_historyOverlayHost);
+                }
+                _isHistoryOpen = false;
+                BuildHistoryDrawer();
+            }
 
             SwitchTab(_currentTab);
             RefreshPeersListUi();
@@ -2193,7 +2224,7 @@ namespace BeamDropWindows
             _sidebar = new Border
             {
                 Background = new SolidColorBrush(_currentSidebarBg),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(40, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                BorderBrush = new SolidColorBrush(_currentCardBorder),
                 BorderThickness = new Thickness(0, 0, 1, 0),
                 Padding = new Thickness(18, 28, 18, 20)
             };
@@ -2321,22 +2352,22 @@ namespace BeamDropWindows
                 FontWeight = FontWeights.Bold,
                 Foreground = new SolidColorBrush(_currentTextPrimary)
             };
-            var subText = new TextBlock
+            _subBrandText = new TextBlock
             {
                 Text = "Continuity",
                 FontSize = 10.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(ElectricCyan)
+                Foreground = new SolidColorBrush(_currentMintAccent)
             };
             titleCol.Children.Add(_brandText);
-            titleCol.Children.Add(subText);
+            titleCol.Children.Add(_subBrandText);
             brandHeader.Children.Add(titleCol);
 
             _sideStack.Children.Add(brandHeader);
 
-            _navReceiveBtn = CreateNavButton("Receive", "ðŸ“¡", 0);
-            _navSendBtn = CreateNavButton("Send", "âž¤", 1);
-            _navSettingsBtn = CreateNavButton("Settings", "âš™", 2);
+            _navReceiveBtn = CreateNavButton("Receive", "\U0001f4e1", 0);
+            _navSendBtn = CreateNavButton("Send", "\u27a4", 1);
+            _navSettingsBtn = CreateNavButton("Settings", "\u2699", 2);
 
             _sideStack.Children.Add(_navReceiveBtn);
             _sideStack.Children.Add(_navSendBtn);
@@ -2347,33 +2378,34 @@ namespace BeamDropWindows
 
             _authorInfoText = new TextBlock
             {
-                Text = "Published by Sajjad Hossain Mridul\nv2.5.0 â€¢ Verified Windows App",
+                Text = "Published by Sajjad Hossain Mridul\nv2.5.0 • Verified Windows App",
                 FontSize = 10.5,
                 Foreground = new SolidColorBrush(_currentTextSecondary),
                 Margin = new Thickness(8, 28, 0, 0)
             };
             _sideStack.Children.Add(_authorInfoText);
 
-            var donateSidebarBtn = new Border
+            _donateSidebarBtn = new Border
             {
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(35, 0, 245, 212)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 245, 212)),
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)28 : (byte)22, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)75 : (byte)85, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(10, 6, 10, 6),
                 Margin = new Thickness(6, 14, 6, 0),
                 Cursor = Cursors.Hand,
                 HorizontalAlignment = HorizontalAlignment.Left
             };
-            donateSidebarBtn.Child = new TextBlock
+            _donateSidebarText = new TextBlock
             {
-                Text = "â¤ï¸ Support & Donate",
+                Text = "\u2764\ufe0f Support & Donate",
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(_currentTextPrimary)
             };
-            donateSidebarBtn.MouseLeftButtonUp += (s, e) => ShowSupportAndDonateDialog();
-            _sideStack.Children.Add(donateSidebarBtn);
+            _donateSidebarBtn.Child = _donateSidebarText;
+            _donateSidebarBtn.MouseLeftButtonUp += (s, e) => ShowSupportAndDonateDialog();
+            _sideStack.Children.Add(_donateSidebarBtn);
 
             _sidebar.Child = _sideStack;
             Grid.SetColumn(_sidebar, 0);
@@ -2404,7 +2436,9 @@ namespace BeamDropWindows
         {
             var border = new Border
             {
-                CornerRadius = new CornerRadius(20),
+                CornerRadius = new CornerRadius(14),
+                BorderThickness = new Thickness(1),
+                BorderBrush = Brushes.Transparent,
                 Padding = new Thickness(16, 11, 16, 11),
                 Margin = new Thickness(0, 0, 0, 8),
                 Cursor = Cursors.Hand,
@@ -2430,8 +2464,47 @@ namespace BeamDropWindows
             });
 
             border.Child = row;
-            border.MouseLeftButtonUp += (s, e) => SwitchTab(tabIndex);
+            if (tabIndex >= 0)
+            {
+                border.MouseLeftButtonUp += (s, e) => SwitchTab(tabIndex);
+            }
             return border;
+        }
+
+        private void ApplyNavButtonStyle(Border btn, bool isActive)
+        {
+            if (btn == null) return;
+            if (isActive)
+            {
+                btn.Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)42 : (byte)28, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+                btn.BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)85 : (byte)75, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+            }
+            else
+            {
+                btn.Background = Brushes.Transparent;
+                btn.BorderBrush = Brushes.Transparent;
+            }
+
+            var fgBrush = new SolidColorBrush(isActive
+                ? (_isDarkMode ? Colors.White : _currentMintAccent)
+                : _currentTextPrimary);
+            var row = btn.Child as StackPanel;
+            if (row != null)
+            {
+                foreach (UIElement child in row.Children)
+                {
+                    var tb = child as TextBlock;
+                    if (tb != null) tb.Foreground = fgBrush;
+                }
+            }
+        }
+
+        private void UpdateNavButtonsState()
+        {
+            ApplyNavButtonStyle(_navReceiveBtn, _currentTab == 0);
+            ApplyNavButtonStyle(_navSendBtn, _currentTab == 1);
+            ApplyNavButtonStyle(_navSettingsBtn, _currentTab == 2);
+            ApplyNavButtonStyle(_navHistoryBtn, false);
         }
 
         private void SwitchTab(int tabIndex)
@@ -2440,11 +2513,7 @@ namespace BeamDropWindows
             _receiveView.Visibility = tabIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
             _sendView.Visibility = tabIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             _settingsView.Visibility = tabIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
-
-            var activeBrush = new SolidColorBrush(Color.FromRgb(30, 58, 52));
-            _navReceiveBtn.Background = tabIndex == 0 ? activeBrush : Brushes.Transparent;
-            _navSendBtn.Background = tabIndex == 1 ? activeBrush : Brushes.Transparent;
-            _navSettingsBtn.Background = tabIndex == 2 ? activeBrush : Brushes.Transparent;
+            UpdateNavButtonsState();
         }
 
         private Grid BuildReceiveView()
@@ -2518,18 +2587,18 @@ namespace BeamDropWindows
             var autoSaveBadge = new Border
             {
                 CornerRadius = new CornerRadius(14),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(80, 58, 228, 204)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)75 : (byte)85, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                 BorderThickness = new Thickness(1),
-                Background = new SolidColorBrush(Color.FromArgb(40, 20, 40, 45)),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)28 : (byte)20, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                 Padding = new Thickness(16, 8, 16, 8)
             };
 
             autoSaveBadge.Child = new TextBlock
             {
-                Text = "âœ“ Auto-Save Active â€¢ Files save directly to Settings folder",
+                Text = "✓ Auto-Save Active • Files save directly to Settings folder",
                 FontSize = 12,
                 FontWeight = FontWeights.Medium,
-                Foreground = new SolidColorBrush(MintAccent),
+                Foreground = new SolidColorBrush(_currentMintAccent),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -2577,17 +2646,17 @@ namespace BeamDropWindows
 
             // 4 Selection Tiles: File | Folder | Text | Paste
             var tileGrid = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, 0, 18) };
-            tileGrid.Children.Add(CreateSelectionTile("ðŸ“„", "File", OnPickFilesClicked));
-            tileGrid.Children.Add(CreateSelectionTile("ðŸ“", "Folder", OnPickFolderClicked));
-            tileGrid.Children.Add(CreateSelectionTile("â‰¡", "Text", OnSendTextClicked));
-            tileGrid.Children.Add(CreateSelectionTile("ðŸ“‹", "Paste", OnPasteClipboardClicked));
+            tileGrid.Children.Add(CreateSelectionTile("📄", "File", OnPickFilesClicked));
+            tileGrid.Children.Add(CreateSelectionTile("📁", "Folder", OnPickFolderClicked));
+            tileGrid.Children.Add(CreateSelectionTile("≡", "Text", OnSendTextClicked));
+            tileGrid.Children.Add(CreateSelectionTile("📋", "Paste", OnPasteClipboardClicked));
             container.Children.Add(tileGrid);
 
             // Staged Files Box (automatically cleared & hidden immediately after transfer completes)
             _stagedSelectionCard = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(20, 38, 34)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(110, 94, 212, 187)),
+                Background = new SolidColorBrush(_currentCardSurface),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)90 : (byte)110, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(16, 12, 16, 12),
@@ -2602,7 +2671,7 @@ namespace BeamDropWindows
                 Text = "Selected (0)",
                 FontSize = 13,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(MintAccent),
+                Foreground = new SolidColorBrush(_currentMintAccent),
                 VerticalAlignment = VerticalAlignment.Center
             };
             DockPanel.SetDock(_stagedSummaryText, Dock.Left);
@@ -2653,7 +2722,7 @@ namespace BeamDropWindows
             };
             _scanButtonText = new TextBlock
             {
-                Text = "â†» Scan",
+                Text = "↻ Scan",
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(_currentMintAccent)
@@ -2662,7 +2731,7 @@ namespace BeamDropWindows
             _scanButton.MouseLeftButtonUp += (s, e) => OnScanClicked();
             actionsRow.Children.Add(_scanButton);
 
-            actionsRow.Children.Add(CreateSmallActionButton("âŠ• Manual IP", PromptManualIpConnect));
+            actionsRow.Children.Add(CreateSmallActionButton("⊕ Manual IP", PromptManualIpConnect));
             nearbyHeader.Children.Add(actionsRow);
             container.Children.Add(nearbyHeader);
 
@@ -2764,10 +2833,10 @@ namespace BeamDropWindows
             // 5. Support BeamDrop & Community Card (matches Android Settings)
             StackPanel supportRows;
             var supportCard = CreateSettingsSectionCard("Support BeamDrop & Staff", out supportRows);
-            AddSettingsButtonRow(supportRows, "Support Sajjad Hossain Mridul & Staff", "â¤ï¸ Donate", () => ShowSupportAndDonateDialog(), true);
-            AddSettingsButtonRow(supportRows, "Buy a Coffee for Staff", "â˜• buymeacoffee.com", () => LaunchUrl("https://buymeacoffee.com/sajjadhossainmridul"));
-            AddSettingsButtonRow(supportRows, "Sponsor Development on GitHub", "â˜… github.com/sponsors", () => LaunchUrl("https://github.com/sponsors/shwedge"));
-            AddSettingsButtonRow(supportRows, "About BeamDrop & Core Staff", "ðŸ‘¥ View Staff", () => ShowAboutStaffDialog());
+            AddSettingsButtonRow(supportRows, "Support Sajjad Hossain Mridul & Staff", "❤️ Donate", () => ShowSupportAndDonateDialog(), true);
+            AddSettingsButtonRow(supportRows, "Buy a Coffee for Staff", "☕ buymeacoffee.com", () => LaunchUrl("https://buymeacoffee.com/sajjadhossainmridul"));
+            AddSettingsButtonRow(supportRows, "Sponsor Development on GitHub", "★ github.com/sponsors", () => LaunchUrl("https://github.com/sponsors/shwedge"));
+            AddSettingsButtonRow(supportRows, "About BeamDrop & Core Staff", "👥 View Staff", () => ShowAboutStaffDialog());
             stack.Children.Add(supportCard);
 
             // 6. Publisher & Authenticity Card
@@ -3007,7 +3076,7 @@ namespace BeamDropWindows
 
             var stack = new StackPanel();
 
-            // Top header row: Checkmark badge + Title + Dismiss (âœ•)
+            // Top header row: Checkmark badge + Title + Dismiss (✕)
             var headerRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
 
             var dismissBtn = new Border
@@ -3015,16 +3084,16 @@ namespace BeamDropWindows
                 Width = 24,
                 Height = 24,
                 CornerRadius = new CornerRadius(12),
-                Background = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)32 : (byte)20, 128, 128, 128)),
                 Cursor = Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Center
             };
             dismissBtn.Child = new TextBlock
             {
-                Text = "âœ•",
+                Text = "✕",
                 FontSize = 11,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(TextSecondary),
+                Foreground = new SolidColorBrush(_currentTextSecondary),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -3041,16 +3110,16 @@ namespace BeamDropWindows
                 Width = 28,
                 Height = 28,
                 CornerRadius = new CornerRadius(14),
-                Background = new SolidColorBrush(Color.FromArgb(50, 94, 212, 187)),
+                Background = new SolidColorBrush(Color.FromArgb(40, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                 Margin = new Thickness(0, 0, 10, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
             iconCircle.Child = new TextBlock
             {
-                Text = "âœ“",
+                Text = "✓",
                 FontSize = 14,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(MintAccent),
+                Foreground = new SolidColorBrush(_currentMintAccent),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -3063,13 +3132,13 @@ namespace BeamDropWindows
                 Text = "Transfer Completed!",
                 FontSize = 13,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(TextPrimary)
+                Foreground = new SolidColorBrush(_currentTextPrimary)
             };
             _toastSubText = new TextBlock
             {
                 Text = "Received from HONOR Phone",
                 FontSize = 11,
-                Foreground = new SolidColorBrush(MintAccent),
+                Foreground = new SolidColorBrush(_currentMintAccent),
                 Margin = new Thickness(0, 2, 0, 0)
             };
             textStack.Children.Add(_toastTitleText);
@@ -3081,17 +3150,19 @@ namespace BeamDropWindows
             // File details box
             var fileBox = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(120, 10, 22, 20)),
+                Background = new SolidColorBrush(_isDarkMode ? Color.FromArgb(140, 14, 18, 25) : Color.FromRgb(241, 245, 249)),
+                BorderBrush = new SolidColorBrush(_currentCardBorder),
+                BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(10, 8, 10, 8),
                 Margin = new Thickness(0, 0, 0, 12)
             };
             _toastFileText = new TextBlock
             {
-                Text = "file.mp4 â€¢ 45.2 MB",
+                Text = "file.mp4 • 45.2 MB",
                 FontSize = 12,
                 FontWeight = FontWeights.Medium,
-                Foreground = new SolidColorBrush(TextPrimary),
+                Foreground = new SolidColorBrush(_currentTextPrimary),
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
             fileBox.Child = _toastFileText;
@@ -3106,7 +3177,7 @@ namespace BeamDropWindows
 
             var openFileBtn = new Border
             {
-                Background = new SolidColorBrush(MintAccent),
+                Background = new SolidColorBrush(_currentMintAccent),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(14, 6, 14, 6),
                 Margin = new Thickness(0, 0, 8, 0),
@@ -3116,8 +3187,8 @@ namespace BeamDropWindows
             {
                 Text = "Open File",
                 FontSize = 11.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42))
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Colors.White)
             };
             openFileBtn.MouseLeftButtonUp += (s, e) =>
             {
@@ -3134,8 +3205,8 @@ namespace BeamDropWindows
 
             var openFolderBtn = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)32 : (byte)20, 128, 128, 128)),
+                BorderBrush = new SolidColorBrush(_currentCardBorder),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(14, 6, 14, 6),
@@ -3146,7 +3217,7 @@ namespace BeamDropWindows
                 Text = "Open Folder",
                 FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(TextPrimary)
+                Foreground = new SolidColorBrush(_currentTextPrimary)
             };
             openFolderBtn.MouseLeftButtonUp += (s, e) =>
             {
@@ -3210,7 +3281,7 @@ namespace BeamDropWindows
                 };
                 iconBox.Child = new TextBlock
                 {
-                    Text = "ðŸ“‹",
+                    Text = "📋",
                     FontSize = 18,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
@@ -3292,7 +3363,7 @@ namespace BeamDropWindows
                     try
                     {
                         Clipboard.SetText(textContent);
-                        copyBtn.Content = "âœ“ Copied to Clipboard!";
+                        copyBtn.Content = "✓ Copied to Clipboard!";
                     }
                     catch { }
                 };
@@ -3315,7 +3386,7 @@ namespace BeamDropWindows
                 _lastCompletedFilePath = filePath;
                 _toastTitleText.Text = title;
                 _toastSubText.Text = !string.IsNullOrEmpty(peerName) ? peerName : "BeamDrop Transfer";
-                _toastFileText.Text = string.Format("{0} â€¢ {1}", fileName, FormatFileSize(sizeBytes));
+                _toastFileText.Text = string.Format("{0} • {1}", fileName, FormatFileSize(sizeBytes));
                 _completionToastCard.Visibility = Visibility.Visible;
 
                 if (_toastAutoDismissTimer == null)
@@ -3581,13 +3652,13 @@ namespace BeamDropWindows
         }
         private static string GetFileCategoryEmoji(string fileName)
         {
-            if (string.IsNullOrEmpty(fileName)) return "ðŸ“„";
+            if (string.IsNullOrEmpty(fileName)) return "📄";
             string ext = System.IO.Path.GetExtension(fileName).ToLowerInvariant();
-            if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".gif") return "ðŸ–¼";
-            if (ext == ".mp4" || ext == ".mkv" || ext == ".mov" || ext == ".avi") return "ðŸŽ¬";
-            if (ext == ".mp3" || ext == ".wav" || ext == ".flac" || ext == ".m4a") return "ðŸŽµ";
-            if (ext == ".zip" || ext == ".rar" || ext == ".7z" || ext == ".apk" || ext == ".exe") return "ðŸ“¦";
-            return "ðŸ“„";
+            if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".gif") return "🖼";
+            if (ext == ".mp4" || ext == ".mkv" || ext == ".mov" || ext == ".avi") return "🎬";
+            if (ext == ".mp3" || ext == ".wav" || ext == ".flac" || ext == ".m4a") return "🎵";
+            if (ext == ".zip" || ext == ".rar" || ext == ".7z" || ext == ".apk" || ext == ".exe") return "📦";
+            return "📄";
         }
 
         private static Point EvaluateCubicBezier(Point p0, Point p1, Point p2, Point p3, double t)
@@ -3690,15 +3761,15 @@ namespace BeamDropWindows
                 }
 
                 _stagedSelectionCard.Visibility = Visibility.Visible;
-                _stagedSummaryText.Text = string.Format("Selected ({0}) â€¢ {1}", _stagedFiles.Count, FormatFileSize(totalBytes));
+                _stagedSummaryText.Text = string.Format("Selected ({0}) • {1}", _stagedFiles.Count, FormatFileSize(totalBytes));
                 _stagedListPanel.Children.Clear();
 
                 foreach (var path in _stagedFiles.Take(5))
                 {
                     string fname = Path.GetFileName(path);
                     string displayLabel = fname.StartsWith("__BEAMDROP_PLAIN_TEXT__")
-                        ? "â€¢ Plain Text Snippet (Receiver Copy Pop-up)"
-                        : "â€¢ " + fname;
+                        ? "• Plain Text Snippet (Receiver Copy Pop-up)"
+                        : "• " + fname;
                     var itemRow = new TextBlock
                     {
                         Text = displayLabel,
@@ -3747,7 +3818,7 @@ namespace BeamDropWindows
                     });
                     emptyStack.Children.Add(new TextBlock
                     {
-                        Text = "Listening on TCP 8988 & UDP 8989 â€¢ Click â†» Scan or âŠ• Manual IP above",
+                        Text = "Listening on TCP 8988 & UDP 8989 • Click ↻ Scan or ⊕ Manual IP above",
                         FontSize = 12,
                         Foreground = new SolidColorBrush(TextSecondary),
                         HorizontalAlignment = HorizontalAlignment.Center,
@@ -3763,8 +3834,8 @@ namespace BeamDropWindows
                     var peerCard = new Border
                     {
                         Background = new SolidColorBrush(CardSurface),
-                        BorderBrush = new SolidColorBrush(Color.FromArgb(140, 94, 212, 187)),
-                        BorderThickness = new Thickness(1.2),
+                        BorderBrush = new SolidColorBrush(CardBorder),
+                        BorderThickness = new Thickness(1.0),
                         CornerRadius = new CornerRadius(16),
                         Padding = new Thickness(18, 16, 18, 16),
                         Margin = new Thickness(0, 0, 0, 12),
@@ -3776,7 +3847,7 @@ namespace BeamDropWindows
                     // Device Icon
                     var iconText = new TextBlock
                     {
-                        Text = peer.BrandTag == "Windows" ? "ðŸ’»" : "ðŸ“±",
+                        Text = peer.BrandTag == "Windows" ? "💻" : "📱",
                         FontSize = 26,
                         VerticalAlignment = VerticalAlignment.Center,
                         Margin = new Thickness(0, 0, 16, 0)
@@ -3794,7 +3865,7 @@ namespace BeamDropWindows
 
                     var heartText = new TextBlock
                     {
-                        Text = peer.IsFavorite ? "â™¥" : "â™¡",
+                        Text = peer.IsFavorite ? "♥" : "♡",
                         FontSize = 20,
                         Foreground = new SolidColorBrush(peer.IsFavorite ? MintAccent : TextSecondary),
                         VerticalAlignment = VerticalAlignment.Center,
@@ -3830,17 +3901,17 @@ namespace BeamDropWindows
                         Width = 88,
                         Height = 36,
                         CornerRadius = new CornerRadius(12),
-                        Background = new LinearGradientBrush(MintAccent, ElectricCyan, 0.0),
+                        Background = new SolidColorBrush(_currentMintAccent),
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center,
-                        Effect = new DropShadowEffect { Color = ElectricCyan, BlurRadius = 14, ShadowDepth = 0, Opacity = 0.45 }
+                        Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 10, ShadowDepth = 2, Opacity = _isDarkMode ? 0.30 : 0.16 }
                     };
                     sendBtnBorder.Child = new TextBlock
                     {
-                        Text = "âž¤ Send",
+                        Text = "➤ Send",
                         FontSize = 12.5,
-                        FontWeight = FontWeights.Bold,
-                        Foreground = new SolidColorBrush(BgDark),
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(Colors.White),
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     };
@@ -3890,9 +3961,9 @@ namespace BeamDropWindows
         {
             return new Border
             {
-                CornerRadius = new CornerRadius(5),
-                Background = new SolidColorBrush(Color.FromRgb(17, 34, 30)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(56, 92, 82)),
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)36 : (byte)16, 128, 128, 128)),
+                BorderBrush = new SolidColorBrush(CardBorder),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(8, 2, 8, 2),
                 Margin = new Thickness(0, 0, 6, 0),
@@ -4994,13 +5065,13 @@ namespace BeamDropWindows
             {
                 if (Dispatcher.CheckAccess())
                 {
-                    if (_scanButtonText != null) _scanButtonText.Text = scanning ? "â†» Scanning..." : "â†» Scan";
+                    if (_scanButtonText != null) _scanButtonText.Text = scanning ? "↻ Scanning..." : "↻ Scan";
                 }
                 else
                 {
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        if (_scanButtonText != null) _scanButtonText.Text = scanning ? "â†» Scanning..." : "â†» Scan";
+                        if (_scanButtonText != null) _scanButtonText.Text = scanning ? "↻ Scanning..." : "↻ Scan";
                     }));
                 }
             }
@@ -5414,10 +5485,10 @@ namespace BeamDropWindows
             };
             changeBtn.Child = new TextBlock
             {
-                Text = "ðŸ“ Change...",
+                Text = "📁 Change...",
                 FontSize = 11.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42))
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Colors.White)
             };
             changeBtn.MouseLeftButtonUp += (s, e) =>
             {
@@ -5450,7 +5521,7 @@ namespace BeamDropWindows
             };
             openBtn.Child = new TextBlock
             {
-                Text = "â†— Open",
+                Text = "↗ Open",
                 FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(_currentTextPrimary)
@@ -5503,10 +5574,10 @@ namespace BeamDropWindows
             };
             renameBtn.Child = new TextBlock
             {
-                Text = "âœ Rename...",
+                Text = "✏ Rename...",
                 FontSize = 11.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42))
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Colors.White)
             };
             renameBtn.MouseLeftButtonUp += (s, e) =>
             {
@@ -5599,8 +5670,8 @@ namespace BeamDropWindows
             {
                 Text = buttonText,
                 FontSize = 11.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(isPrimary ? Color.FromRgb(15, 23, 42) : _currentTextPrimary)
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(isPrimary ? Colors.White : _currentTextPrimary)
             };
             btn.MouseLeftButtonUp += (s, e) => onClick();
 
@@ -5660,7 +5731,7 @@ namespace BeamDropWindows
                 Width = 50,
                 Height = 26,
                 CornerRadius = new CornerRadius(13),
-                Background = new SolidColorBrush(state ? _currentMintAccent : Color.FromArgb(60, 128, 128, 128)),
+                Background = new SolidColorBrush(state ? _currentMintAccent : Color.FromArgb(_isDarkMode ? (byte)65 : (byte)85, 148, 163, 184)),
                 Padding = new Thickness(3),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Cursor = Cursors.Hand
@@ -5669,14 +5740,14 @@ namespace BeamDropWindows
             {
                 Width = 20,
                 Height = 20,
-                Fill = new SolidColorBrush(_currentBg),
+                Fill = new SolidColorBrush(Colors.White),
                 HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left
             };
             pill.Child = knob;
             pill.MouseLeftButtonUp += (s, e) =>
             {
                 state = !state;
-                pill.Background = new SolidColorBrush(state ? _currentMintAccent : Color.FromArgb(60, 128, 128, 128));
+                pill.Background = new SolidColorBrush(state ? _currentMintAccent : Color.FromArgb(_isDarkMode ? (byte)65 : (byte)85, 148, 163, 184));
                 knob.HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left;
                 onChanged(state);
             };
@@ -5738,24 +5809,19 @@ namespace BeamDropWindows
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Stretch,
                 Background = new LinearGradientBrush(
-                    _isDarkMode ? Color.FromRgb(11, 18, 30) : Color.FromRgb(248, 250, 252),
-                    _isDarkMode ? Color.FromRgb(15, 23, 42) : Color.FromRgb(241, 245, 249),
+                    _isDarkMode ? Color.FromRgb(14, 18, 25) : Color.FromRgb(248, 250, 252),
+                    _isDarkMode ? Color.FromRgb(18, 23, 32) : Color.FromRgb(241, 245, 249),
                     new Point(0, 0),
                     new Point(0, 1)
                 ),
-                BorderBrush = new LinearGradientBrush(
-                    Color.FromArgb(140, 58, 228, 204),
-                    Color.FromArgb(140, 172, 92, 246),
-                    new Point(0, 0),
-                    new Point(0, 1)
-                ),
-                BorderThickness = new Thickness(1.5, 0, 0, 0),
+                BorderBrush = new SolidColorBrush(_currentCardBorder),
+                BorderThickness = new Thickness(1.0, 0, 0, 0),
                 Effect = new DropShadowEffect
                 {
                     Color = Colors.Black,
-                    BlurRadius = 40,
-                    ShadowDepth = -6,
-                    Opacity = 0.70
+                    BlurRadius = 36,
+                    ShadowDepth = -4,
+                    Opacity = _isDarkMode ? 0.55 : 0.18
                 }
             };
 
@@ -5818,14 +5884,14 @@ namespace BeamDropWindows
                 Text = "0 Files",
                 FontSize = 11,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Color.FromRgb(58, 228, 204)),
+                Foreground = new SolidColorBrush(_currentMintAccent),
                 VerticalAlignment = VerticalAlignment.Center
             };
             var badgePill = new Border
             {
                 CornerRadius = new CornerRadius(10),
-                Background = new SolidColorBrush(Color.FromArgb(40, 58, 228, 204)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(100, 58, 228, 204)),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)32 : (byte)22, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(80, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(8, 3, 8, 3),
                 Margin = new Thickness(10, 0, 0, 0),
@@ -5852,7 +5918,7 @@ namespace BeamDropWindows
                 Text = "Open Folder",
                 FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Color.FromRgb(58, 228, 204)),
+                Foreground = new SolidColorBrush(_currentMintAccent),
                 Cursor = Cursors.Hand,
                 Margin = new Thickness(0, 0, 14, 0)
             };
@@ -5915,13 +5981,9 @@ namespace BeamDropWindows
                 Width = 72,
                 Height = 72,
                 CornerRadius = new CornerRadius(36),
-                Background = new LinearGradientBrush(
-                    Color.FromArgb(35, 58, 228, 204),
-                    Color.FromArgb(15, 172, 92, 246),
-                    new Point(0, 0),
-                    new Point(1, 1)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(70, 58, 228, 204)),
-                BorderThickness = new Thickness(1.5)
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)28 : (byte)20, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(70, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                BorderThickness = new Thickness(1.2)
             };
             emptyIconGrid.Children.Add(emptyIconBg);
 
@@ -5935,7 +5997,7 @@ namespace BeamDropWindows
             var radarPath1 = new SystemPath
             {
                 Data = Geometry.Parse("M6,20 A14,14 0 0,1 34,20"),
-                Stroke = new SolidColorBrush(Color.FromArgb(130, 58, 228, 204)),
+                Stroke = new SolidColorBrush(Color.FromArgb(130, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                 StrokeThickness = 2.2,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round
@@ -5943,7 +6005,7 @@ namespace BeamDropWindows
             var radarPath2 = new SystemPath
             {
                 Data = Geometry.Parse("M11,24 A9,9 0 0,1 29,24"),
-                Stroke = new SolidColorBrush(Color.FromArgb(210, 58, 228, 204)),
+                Stroke = new SolidColorBrush(Color.FromArgb(210, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                 StrokeThickness = 2.2,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round
@@ -5952,7 +6014,7 @@ namespace BeamDropWindows
             {
                 Width = 8,
                 Height = 8,
-                Fill = new SolidColorBrush(Color.FromRgb(58, 228, 204))
+                Fill = new SolidColorBrush(_currentMintAccent)
             };
             Canvas.SetLeft(radarCore, 16);
             Canvas.SetTop(radarCore, 27);
@@ -6086,8 +6148,8 @@ namespace BeamDropWindows
                 var card = new Border
                 {
                     CornerRadius = new CornerRadius(12),
-                    Background = new SolidColorBrush(_isDarkMode ? Color.FromArgb(170, 20, 32, 48) : Color.FromArgb(220, 255, 255, 255)),
-                    BorderBrush = new SolidColorBrush(_isDarkMode ? Color.FromArgb(50, 58, 228, 204) : Color.FromArgb(80, 200, 210, 220)),
+                    Background = new SolidColorBrush(_currentCardSurface),
+                    BorderBrush = new SolidColorBrush(_currentCardBorder),
                     BorderThickness = new Thickness(1),
                     Padding = new Thickness(14, 12, 14, 12),
                     Margin = new Thickness(0, 0, 0, 10),
@@ -6164,8 +6226,8 @@ namespace BeamDropWindows
                 var devPill = new Border
                 {
                     CornerRadius = new CornerRadius(8),
-                    Background = new SolidColorBrush(Color.FromArgb(35, 58, 228, 204)),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(80, 58, 228, 204)),
+                    Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)32 : (byte)20, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(75, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                     BorderThickness = new Thickness(0.8),
                     Padding = new Thickness(6, 2, 6, 2),
                     HorizontalAlignment = HorizontalAlignment.Right,
@@ -6176,7 +6238,7 @@ namespace BeamDropWindows
                     Text = deviceDisplay,
                     FontSize = 10.5,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = new SolidColorBrush(Color.FromRgb(58, 228, 204))
+                    Foreground = new SolidColorBrush(_currentMintAccent)
                 };
                 DockPanel.SetDock(devPill, Dock.Right);
                 nameRow.Children.Add(devPill);
@@ -6209,10 +6271,13 @@ namespace BeamDropWindows
                 // Actions Row
                 var actionsRow = new StackPanel { Orientation = Orientation.Horizontal };
 
+                Color primaryPillBg = Color.FromArgb(_isDarkMode ? (byte)36 : (byte)22, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B);
+                Color neutralPillBg = Color.FromArgb(_isDarkMode ? (byte)32 : (byte)20, 128, 128, 128);
+
                 if (isPlainTextItem)
                 {
                     string plainContent = !string.IsNullOrEmpty(item.FilePath) ? item.FilePath : item.FileName.Replace("Plain Text: ", "");
-                    var copyTextBtn = CreateMiniActionPill("ðŸ“‹ Copy Text", Color.FromArgb(40, 58, 228, 204), Color.FromRgb(58, 228, 204), () =>
+                    var copyTextBtn = CreateMiniActionPill("📋 Copy Text", primaryPillBg, _currentMintAccent, () =>
                     {
                         try
                         {
@@ -6223,7 +6288,7 @@ namespace BeamDropWindows
                     });
                     actionsRow.Children.Add(copyTextBtn);
 
-                    var viewTextBtn = CreateMiniActionPill("ðŸ‘ View Text", Color.FromArgb(30, 255, 255, 255), _currentTextSecondary, () =>
+                    var viewTextBtn = CreateMiniActionPill("👁 View Text", neutralPillBg, _currentTextPrimary, () =>
                     {
                         ShowReceivedPlainTextWindow(item.DeviceName, plainContent);
                     });
@@ -6231,7 +6296,7 @@ namespace BeamDropWindows
                 }
                 else
                 {
-                    var openBtn = CreateMiniActionPill("Open", Color.FromArgb(40, 58, 228, 204), Color.FromRgb(58, 228, 204), () =>
+                    var openBtn = CreateMiniActionPill("Open", primaryPillBg, _currentMintAccent, () =>
                     {
                         try
                         {
@@ -6242,7 +6307,7 @@ namespace BeamDropWindows
                     });
                     actionsRow.Children.Add(openBtn);
 
-                    var revealBtn = CreateMiniActionPill("Show in Folder", Color.FromArgb(30, 255, 255, 255), _currentTextSecondary, () =>
+                    var revealBtn = CreateMiniActionPill("Show in Folder", neutralPillBg, _currentTextPrimary, () =>
                     {
                         try
                         {
@@ -6253,7 +6318,7 @@ namespace BeamDropWindows
                     });
                     actionsRow.Children.Add(revealBtn);
 
-                    var copyPathBtn = CreateMiniActionPill("Copy Path", Color.FromArgb(30, 255, 255, 255), _currentTextSecondary, () =>
+                    var copyPathBtn = CreateMiniActionPill("Copy Path", neutralPillBg, _currentTextPrimary, () =>
                     {
                         try
                         {
@@ -6271,13 +6336,13 @@ namespace BeamDropWindows
 
                 card.MouseEnter += (s, e) =>
                 {
-                    card.BorderBrush = new SolidColorBrush(Color.FromArgb(160, 58, 228, 204));
-                    card.Background = new SolidColorBrush(_isDarkMode ? Color.FromArgb(210, 26, 40, 60) : Color.FromRgb(245, 250, 255));
+                    card.BorderBrush = new SolidColorBrush(Color.FromArgb(140, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+                    card.Background = new SolidColorBrush(_isDarkMode ? Color.FromArgb(225, 29, 36, 50) : Color.FromRgb(245, 248, 253));
                 };
                 card.MouseLeave += (s, e) =>
                 {
-                    card.BorderBrush = new SolidColorBrush(_isDarkMode ? Color.FromArgb(50, 58, 228, 204) : Color.FromArgb(80, 200, 210, 220));
-                    card.Background = new SolidColorBrush(_isDarkMode ? Color.FromArgb(170, 20, 32, 48) : Color.FromArgb(220, 255, 255, 255));
+                    card.BorderBrush = new SolidColorBrush(_currentCardBorder);
+                    card.Background = new SolidColorBrush(_currentCardSurface);
                 };
 
                 card.MouseLeftButtonUp += (s, e) =>

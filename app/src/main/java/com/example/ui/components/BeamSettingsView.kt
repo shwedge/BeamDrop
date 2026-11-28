@@ -1,4 +1,4 @@
-﻿package com.example.ui.components
+package com.example.ui.components
 
 import android.content.Intent
 import android.net.Uri
@@ -154,7 +154,7 @@ fun BeamSettingsView(
                 SettingsDropdownRow(
                     label = "Language",
                     selectedValue = languageSetting,
-                    options = listOf("System", "English", "à¦¬à¦¾à¦‚à¦²à¦¾ (Bengali)", "EspaÃ±ol", "Deutsch"),
+                    options = listOf("System", "English", "বাংলা (Bengali)", "Español", "Deutsch"),
                     onSelect = onLanguageChange,
                     showDropdownArrow = false,
                     testTag = "settings_language_pill"
@@ -237,7 +237,7 @@ fun BeamSettingsView(
         // ============================================================
         item {
             SettingsSectionCard(title = "Network") {
-                // Server row with Restart/Refresh (â†») and Stop (â– ) inside the pill
+                // Server row with Restart/Refresh (↻) and Stop (■) inside the pill
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -251,7 +251,7 @@ fun BeamSettingsView(
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = if (isServerRunning) "Online â€¢ $localIpAddress:8988" else "Stopped â€¢ Tap â†» to restart",
+                            text = if (isServerRunning) "Online • $localIpAddress:8988" else "Stopped • Tap ↻ to restart",
                             fontSize = 11.5.sp,
                             color = if (isServerRunning) NeonTeal else TextSecondary
                         )
@@ -301,7 +301,7 @@ fun BeamSettingsView(
                                     onStopServer()
                                     Toast.makeText(
                                         context,
-                                        "Receive Server Stopped (Tap â†» to restart)",
+                                        "Receive Server Stopped (Tap ↻ to restart)",
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }
@@ -471,11 +471,11 @@ fun BeamSettingsView(
                             color = NeonTeal
                         )
                         Text(
-                            text = "â€¢ TCP Transfer Port: 8988 (8 MB Socket Buffer / 2 MB Stream Chunk)\n" +
-                                "â€¢ UDP Discovery & Swipe Sync Port: 8989\n" +
-                                "â€¢ Continuity Web Bridge Port: 8990 (http://$localIpAddress:8990)\n" +
-                                "â€¢ Coroutine Priority: URGENT_DISPLAY (100+ Mbps High-Throughput)\n" +
-                                "â€¢ Lead Developer: Sajjad Hossain Mridul",
+                            text = "• TCP Transfer Port: 8988 (8 MB Socket Buffer / 2 MB Stream Chunk)\n" +
+                                "• UDP Discovery & Swipe Sync Port: 8989\n" +
+                                "• Continuity Web Bridge Port: 8990 (http://$localIpAddress:8990)\n" +
+                                "• Coroutine Priority: URGENT_DISPLAY (100+ Mbps High-Throughput)\n" +
+                                "• Lead Developer: Sajjad Hossain Mridul",
                             fontSize = 12.sp,
                             color = TextSecondary,
                             lineHeight = 18.sp
@@ -530,7 +530,7 @@ fun BeamSettingsView(
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "Â© 2026 Sajjad Hossain Mridul",
+                    text = "© 2026 Sajjad Hossain Mridul",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextPrimary
@@ -671,23 +671,23 @@ fun BeamSettingsView(
                             color = NeonTeal
                         )
                         Text(
-                            text = "â€¢ Sajjad Hossain Mridul â€” Founder, Lead Architect & Principal Developer (Android & Windows)",
+                            text = "• Sajjad Hossain Mridul — Founder, Lead Architect & Principal Developer (Android & Windows)",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TextPrimary
                         )
                         Text(
-                            text = "â€¢ BeamDrop Systems Engineering Staff â€” High-Speed TCP/UDP Socket & Zero-Thermal Engine",
+                            text = "• BeamDrop Systems Engineering Staff — High-Speed TCP/UDP Socket & Zero-Thermal Engine",
                             fontSize = 11.5.sp,
                             color = TextSecondary
                         )
                         Text(
-                            text = "â€¢ BeamDrop Liquid Glass Design Staff â€” iOS 26 Clear Frosted Glass & Cross-Device Continuity",
+                            text = "• BeamDrop Liquid Glass Design Staff — iOS 26 Clear Frosted Glass & Cross-Device Continuity",
                             fontSize = 11.5.sp,
                             color = TextSecondary
                         )
                         Text(
-                            text = "â€¢ BeamDrop Security & QA Staff â€” Local LAN Verification & Authenticode Signing",
+                            text = "• BeamDrop Security & QA Staff — Local LAN Verification & Authenticode Signing",
                             fontSize = 11.5.sp,
                             color = TextSecondary
                         )
@@ -733,7 +733,7 @@ fun BeamSettingsView(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "BeamDrop is built with passion by Sajjad Hossain Mridul and the BeamDrop Staff â€” 100% free, ad-free, and with zero cloud tracking.",
+                        text = "BeamDrop is built with passion by Sajjad Hossain Mridul and the BeamDrop Staff — 100% free, ad-free, and with zero cloud tracking.",
                         fontSize = 12.5.sp,
                         color = TextSecondary,
                         lineHeight = 18.sp
@@ -752,9 +752,9 @@ fun BeamSettingsView(
                             color = NeonTeal
                         )
                         Text(
-                            text = "â€¢ Sponsor Development: github.com/sponsors/shwedge\n" +
-                                "â€¢ Buy a Coffee for the Staff: buymeacoffee.com/sajjadhossainmridul\n" +
-                                "â€¢ Star & Share BeamDrop with friends on Android & Windows!",
+                            text = "• Sponsor Development: github.com/sponsors/shwedge\n" +
+                                "• Buy a Coffee for the Staff: buymeacoffee.com/sajjadhossainmridul\n" +
+                                "• Star & Share BeamDrop with friends on Android & Windows!",
                             fontSize = 12.sp,
                             color = TextPrimary,
                             lineHeight = 18.sp
@@ -787,7 +787,7 @@ fun BeamSettingsView(
                     ),
                     modifier = Modifier.testTag("donate_buymeacoffee_btn")
                 ) {
-                    Text("Donate â˜•", fontWeight = FontWeight.Bold)
+                    Text("Donate ☕", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -806,7 +806,7 @@ fun BeamSettingsView(
                     ),
                     modifier = Modifier.testTag("donate_thank_you_btn")
                 ) {
-                    Text("Thank You â™¥", fontWeight = FontWeight.Bold)
+                    Text("Thank You ♥", fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -837,7 +837,7 @@ fun BeamSettingsView(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Effective Date: 2026 â€¢ Developer: Sajjad Hossain Mridul",
+                        text = "Effective Date: 2026 • Developer: Sajjad Hossain Mridul",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = NeonTeal
@@ -881,12 +881,12 @@ fun BeamSettingsView(
             },
             text = {
                 Text(
-                    text = "â€¢ Redesigned with Apple iOS 26 Clear Frosted Glass & Control Center aesthetics\n" +
-                        "â€¢ Added full Settings hub (General, Receive, Network, Other) & top-bar quick access\n" +
-                        "â€¢ 100+ Mbps High-Throughput TCP socket engine with 8 MB buffers & URGENT_DISPLAY priority\n" +
-                        "â€¢ Simultaneous Android & Windows directional swipe Glass Locate waves\n" +
-                        "â€¢ Custom Save Folder picker, QR Code pairing, and Zero-Thermal idle optimization\n" +
-                        "â€¢ Developed by Sajjad Hossain Mridul",
+                    text = "• Redesigned with Apple iOS 26 Clear Frosted Glass & Control Center aesthetics\n" +
+                        "• Added full Settings hub (General, Receive, Network, Other) & top-bar quick access\n" +
+                        "• 100+ Mbps High-Throughput TCP socket engine with 8 MB buffers & URGENT_DISPLAY priority\n" +
+                        "• Simultaneous Android & Windows directional swipe Glass Locate waves\n" +
+                        "• Custom Save Folder picker, QR Code pairing, and Zero-Thermal idle optimization\n" +
+                        "• Developed by Sajjad Hossain Mridul",
                     fontSize = 12.sp,
                     color = TextSecondary,
                     lineHeight = 18.sp
