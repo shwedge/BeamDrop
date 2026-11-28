@@ -2576,36 +2576,6 @@ namespace BeamDropWindows
 
             grid.Children.Add(centerStack);
 
-            // Bottom Auto-Save Status Indicator
-            var bottomStack = new StackPanel
-            {
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 0, 38)
-            };
-
-            var autoSaveBadge = new Border
-            {
-                CornerRadius = new CornerRadius(14),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)75 : (byte)85, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
-                BorderThickness = new Thickness(1),
-                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)28 : (byte)20, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
-                Padding = new Thickness(16, 8, 16, 8)
-            };
-
-            autoSaveBadge.Child = new TextBlock
-            {
-                Text = "✓ Auto-Save Active • Files save directly to Settings folder",
-                FontSize = 12,
-                FontWeight = FontWeights.Medium,
-                Foreground = new SolidColorBrush(_currentMintAccent),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            bottomStack.Children.Add(autoSaveBadge);
-            grid.Children.Add(bottomStack);
-
             return grid;
         }
 
@@ -3525,7 +3495,8 @@ namespace BeamDropWindows
             double migProg = Math.Max(0.02, Math.Min(1.0, _auraPathState.IsActive ? _auraPathState.MigrationProgress : _transferProgress));
             string flowDir = string.IsNullOrEmpty(_auraPathState.FlowDirection) ? "TOP" : _auraPathState.FlowDirection.ToUpperInvariant();
 
-            // A. SUBTLE TRANSPARENT APPLE LIQUID GLASS LENSING RIPPLES (no neon glow)
+            // A. SUBTLE TRANSPARENT APPLE LIQUID GLASS LENSING RIPPLES (adapts to Light/Dark so always crisp, never neon)
+            Color glassTint = _isDarkMode ? Colors.White : _currentMintAccent;
             double locateAnchorX = flowDir == "LEFT" ? 0.0 : (flowDir == "RIGHT" ? w : w * 0.5);
             double locateAnchorY = (flowDir == "LEFT" || flowDir == "RIGHT") ? h * 0.46 : 0.0;
             double locateMaxR = Math.Min(w, h) * 0.34;
@@ -3535,16 +3506,16 @@ namespace BeamDropWindows
                 double rProg = (normCycle + rIdx * 0.50) % 1.0;
                 double rad = locateMaxR * (0.20 + 0.80 * rProg);
                 double fade = (1.0 - rProg) * (1.0 - rProg * 0.35);
-                byte fillA = (byte)(18 * fade);
-                byte rimA = (byte)(105 * fade);
+                byte fillA = (byte)((_isDarkMode ? 18 : 14) * fade);
+                byte rimA = (byte)((_isDarkMode ? 105 : 85) * fade);
                 var locateDisc = new Ellipse
                 {
                     Width = rad * 2,
                     Height = rad * 2,
-                    Fill = new SolidColorBrush(Color.FromArgb(fillA, 255, 255, 255)),
+                    Fill = new SolidColorBrush(Color.FromArgb(fillA, glassTint.R, glassTint.G, glassTint.B)),
                     Stroke = new LinearGradientBrush(
-                        Color.FromArgb(rimA, 255, 255, 255),
-                        Color.FromArgb((byte)(rimA / 4), 255, 255, 255),
+                        Color.FromArgb(rimA, glassTint.R, glassTint.G, glassTint.B),
+                        Color.FromArgb((byte)(rimA / 4), glassTint.R, glassTint.G, glassTint.B),
                         45.0),
                     StrokeThickness = 1.1
                 };
@@ -3585,18 +3556,18 @@ namespace BeamDropWindows
                     var geo = new PathGeometry();
                     geo.Figures.Add(fig);
 
-                    byte fillAlpha = (byte)(24 - layerIdx * 8);
-                    byte rimAlpha = (byte)(95 - layerIdx * 35);
+                    byte fillAlpha = (byte)((_isDarkMode ? 24 : 16) - layerIdx * 6);
+                    byte rimAlpha = (byte)((_isDarkMode ? 95 : 80) - layerIdx * 30);
                     var wavePath = new SystemPath
                     {
                         Data = geo,
                         Fill = new LinearGradientBrush(
-                            Color.FromArgb(fillAlpha, 255, 255, 255),
-                            Color.FromArgb(4, 255, 255, 255),
+                            Color.FromArgb(fillAlpha, glassTint.R, glassTint.G, glassTint.B),
+                            Color.FromArgb(4, glassTint.R, glassTint.G, glassTint.B),
                             isLeft ? 0.0 : 180.0),
                         Stroke = new LinearGradientBrush(
-                            Color.FromArgb(0, 255, 255, 255),
-                            Color.FromArgb(rimAlpha, 255, 255, 255),
+                            Color.FromArgb(0, glassTint.R, glassTint.G, glassTint.B),
+                            Color.FromArgb(rimAlpha, glassTint.R, glassTint.G, glassTint.B),
                             90.0),
                         StrokeThickness = (1.2 - layerIdx * 0.3)
                     };
@@ -3631,18 +3602,18 @@ namespace BeamDropWindows
                     var geo = new PathGeometry();
                     geo.Figures.Add(fig);
 
-                    byte fillAlpha = (byte)(24 - layerIdx * 8);
-                    byte rimAlpha = (byte)(95 - layerIdx * 35);
+                    byte fillAlpha = (byte)((_isDarkMode ? 24 : 16) - layerIdx * 6);
+                    byte rimAlpha = (byte)((_isDarkMode ? 95 : 80) - layerIdx * 30);
                     var wavePath = new SystemPath
                     {
                         Data = geo,
                         Fill = new LinearGradientBrush(
-                            Color.FromArgb(fillAlpha, 255, 255, 255),
-                            Color.FromArgb(4, 255, 255, 255),
+                            Color.FromArgb(fillAlpha, glassTint.R, glassTint.G, glassTint.B),
+                            Color.FromArgb(4, glassTint.R, glassTint.G, glassTint.B),
                             90.0),
                         Stroke = new LinearGradientBrush(
-                            Color.FromArgb(0, 255, 255, 255),
-                            Color.FromArgb(rimAlpha, 255, 255, 255),
+                            Color.FromArgb(0, glassTint.R, glassTint.G, glassTint.B),
+                            Color.FromArgb(rimAlpha, glassTint.R, glassTint.G, glassTint.B),
                             0.0),
                         StrokeThickness = (1.2 - layerIdx * 0.3)
                     };
@@ -4872,6 +4843,11 @@ namespace BeamDropWindows
                                     {
                                         CancelActiveTransfer(initiatedLocally: false);
                                     }
+                                    else if (stateToken == "SWIPE" || string.IsNullOrWhiteSpace(fileName) || fileName == "Liquid Glass Beam")
+                                    {
+                                        // Only remember edge direction; never show transfer popup unless an actual file/item transfer starts
+                                        _auraPathState.FlowDirection = flowDirection;
+                                    }
                                     else
                                     {
                                         _auraPathState.IsActive = true;
@@ -4883,7 +4859,7 @@ namespace BeamDropWindows
                                         _auraPathState.SpeedMbps = speed;
                                         _auraPathState.FlowDirection = flowDirection;
                                         _auraPathState.IsOutgoing = false;
-                                        ShowTransferOverlay("Aura Sync from " + srcDev, fileName, prog, speed);
+                                        ShowTransferOverlay("Receiving from " + srcDev, fileName, prog, speed);
                                     }
                                 }
                             }

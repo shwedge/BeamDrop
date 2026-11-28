@@ -821,6 +821,10 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
      * and the connected Windows app (via UDP BEAMDROP_AURA_PATH) when the user swipes right or left on a peer.
      */
     fun triggerDirectionalGlassWave(peer: BeamPeer, flowDirection: String, isLiveDrag: Boolean = false) {
+        val selectedItems = _mediaItems.value.filter { it.isSelected }
+        if (selectedItems.isEmpty()) {
+            return
+        }
         val normalizedDirection = when (flowDirection.uppercase()) {
             "LEFT" -> "LEFT"
             "RIGHT" -> "RIGHT"
@@ -845,8 +849,8 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
         val waveState = AuraPathState(
             isActive = true,
             sessionId = currentSessionId,
-            fileName = _mediaItems.value.firstOrNull { it.isSelected }?.title ?: "Liquid Glass Beam",
-            fileSizeBytes = _mediaItems.value.filter { it.isSelected }.sumOf { it.sizeBytes },
+            fileName = selectedItems.first().title,
+            fileSizeBytes = selectedItems.sumOf { it.sizeBytes },
             migrationProgress = if (isLiveDrag) 0.42f else 0.68f,
             speedMbps = 0f,
             isOutgoing = true,
@@ -874,9 +878,6 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
     fun setPendingPeerForPicker(peer: BeamPeer?, flowDirection: String = "TOP") {
         pendingTargetPeer = peer
         pendingFlowDirection = flowDirection
-        if (peer != null) {
-            triggerDirectionalGlassWave(peer, flowDirection)
-        }
     }
 
     fun triggerPendingTransferIfReady() {
@@ -1196,10 +1197,9 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
             port = extractedPort,
             deviceType = devType
         )
-        triggerDirectionalGlassWave(qrPeer, "TOP")
-
         val staged = _mediaItems.value.filter { it.isSelected }
         if (staged.isNotEmpty()) {
+            triggerDirectionalGlassWave(qrPeer, "TOP")
             executeTransfer(qrPeer, staged, "TOP")
         }
         return extractedIp
