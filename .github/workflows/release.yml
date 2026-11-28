@@ -1,0 +1,40 @@
+name: Publish GitHub Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify release artifacts exist
+        run: |
+          ls -lh public/BeamDrop.apk public/BeamDrop.exe public/BeamDrop-Windows-Installer.zip
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              public/BeamDrop.apk \
+              public/BeamDrop.exe \
+              public/BeamDrop-Windows-Installer.zip \
+              --clobber
+          else
+            gh release create "$TAG" \
+              public/BeamDrop.apk \
+              public/BeamDrop.exe \
+              public/BeamDrop-Windows-Installer.zip \
+              --title "BeamDrop $TAG" \
+              --generate-notes
+          fi
