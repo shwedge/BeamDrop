@@ -524,7 +524,7 @@ fun BeamSettingsView(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Version: 2.5.0 (58)",
+                    text = "Version: 2.5.4 (60)",
                     fontSize = 13.sp,
                     color = TextSecondary
                 )

@@ -29,6 +29,18 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
+        <meta-data
+            android:name="com.beamdrop.developer"
+            android:value="Sajjad Hossain Mridul" />
+        <meta-data
+            android:name="com.beamdrop.publisher"
+            android:value="Sajjad Hossain Mridul (BeamDrop Continuity)" />
+        <meta-data
+            android:name="com.beamdrop.support_email"
+            android:value="sajjadtheacid@gmail.com" />
+        <meta-data
+            android:name="com.beamdrop.website"
+            android:value="https://github.com/shwedge/BeamDrop" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
