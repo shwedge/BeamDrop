@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -11,6 +12,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -64,6 +68,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -80,11 +85,18 @@ import androidx.core.content.FileProvider
 import com.example.data.model.TransferRecord
 import com.example.engine.RealTransferEngine
 import com.example.model.BeamTab
+import com.example.model.PortalEdge
+import com.example.model.PortalPhase
+import com.example.ui.shaders.prismaticWaveBackdropEffect
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import com.example.ui.components.AuraPathCanvasOverlay
 import com.example.ui.components.BeamInfoDialog
 import com.example.ui.components.BeamSettingsView
 import com.example.ui.components.BeamTopBar
 import com.example.ui.components.DiscreetTransferProgressIndicator
+import com.example.ui.components.EdgePortalOverlay
 import com.example.ui.components.FluidAuroraRipple
 import com.example.ui.components.GlassLiquidIconOrb
 import com.example.ui.components.NearbyRadarView
@@ -317,6 +329,59 @@ fun BeamDropScreen(
     val activeTheme = ActiveBeamThemeState.current
     val isLight = activeTheme.isLightMode
     val completionBanner by viewModel.completionBanner.collectAsState()
+    val edgePortalState by viewModel.edgePortalState.collectAsState()
+    val labConfig by viewModel.labConfig.collectAsState()
+    val dragBlurTargetDp = if (edgePortalState.isActive && edgePortalState.phase == PortalPhase.DRAG_EDGE) {
+        (edgePortalState.dragProgress * 24f).dp
+    } else {
+        0.dp
+    }
+    val animatedBlurDp by animateDpAsState(
+        targetValue = dragBlurTargetDp,
+        animationSpec = tween(durationMillis = if (dragBlurTargetDp > 0.dp) 80 else 300, easing = FastOutSlowInEasing),
+        label = "edge_drag_bg_blur"
+    )
+    val dragVeilAlpha by animateFloatAsState(
+        targetValue = if (edgePortalState.isActive && edgePortalState.phase == PortalPhase.DRAG_EDGE) {
+            edgePortalState.dragProgress * 0.24f
+        } else {
+            0f
+        },
+        animationSpec = tween(durationMillis = if (dragBlurTargetDp > 0.dp) 80 else 300, easing = FastOutSlowInEasing),
+        label = "edge_drag_veil"
+    )
+
+    val waveTimeAnim = remember { Animatable(0f) }
+    LaunchedEffect(edgePortalState.sessionId, edgePortalState.phase) {
+        if (edgePortalState.isActive &&
+            (edgePortalState.phase == PortalPhase.BEZEL_CROSS || edgePortalState.phase == PortalPhase.PAIR_IGNITE)
+        ) {
+            if (edgePortalState.scheduledDelayMs in 1L..250L) {
+                kotlinx.coroutines.delay(edgePortalState.scheduledDelayMs)
+            }
+            waveTimeAnim.snapTo(0.001f)
+            waveTimeAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = labConfig.waveDurationMs.coerceIn(250, 2000), easing = LinearEasing)
+            )
+            waveTimeAnim.snapTo(0f)
+        } else {
+            waveTimeAnim.snapTo(0f)
+        }
+    }
+
+    val originNormX = when (edgePortalState.edge) {
+        PortalEdge.LEFT -> 0f
+        PortalEdge.RIGHT -> 1f
+        PortalEdge.TOP -> 0.5f
+    }
+    val originNormY = if (edgePortalState.edge == PortalEdge.TOP) 0f else edgePortalState.normalizedY.coerceIn(0.05f, 0.95f)
+    val originNormalized = Offset(originNormX, originNormY)
+    val liveEdgeGlow = if (edgePortalState.isActive && edgePortalState.phase == PortalPhase.DRAG_EDGE) {
+        edgePortalState.dragProgress
+    } else {
+        0f
+    }
 
     fun openLocalFile(file: File) {
         try {
@@ -336,12 +401,24 @@ fun BeamDropScreen(
         }
     }
 
-    // Root container with Apple Liquid Glass atmospheric backdrop adapting to Light & Dark mode
+    // Root container with Apple Liquid Glass atmospheric backdrop + AGSL Optical Prismatic Refraction
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(activeTheme.backdropStops.lastOrNull() ?: if (isLight) Color(0xFFF2F5F9) else CyberBlack)
-            .drawWithCache {
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .prismaticWaveBackdropEffect(
+                    originNormalized = originNormalized,
+                    waveTime = waveTimeAnim.value,
+                    edgeGlow = liveEdgeGlow,
+                    refractionStrength = labConfig.refractionStrength,
+                    chromaticSplit = labConfig.chromaticSplit,
+                    edgeBloomIntensity = labConfig.edgeBloomIntensity
+                )
+                .background(activeTheme.backdropStops.lastOrNull() ?: if (isLight) Color(0xFFF2F5F9) else CyberBlack)
+                .drawWithCache {
                 val w = size.width
                 val h = size.height
 
@@ -378,7 +455,13 @@ fun BeamDropScreen(
                 }
             }
     ) {
+        val scaffoldModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && animatedBlurDp > 0.2.dp) {
+            Modifier.blur(animatedBlurDp)
+        } else {
+            Modifier
+        }
         Scaffold(
+            modifier = scaffoldModifier,
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
@@ -598,9 +681,20 @@ fun BeamDropScreen(
             }
         }
 
-        // Isolated leaf composable for full-screen continuity light bloom & Aura Path
+        if (dragVeilAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dragVeilAlpha))
+            )
+        }
+        } // end blurred/refracted content box
+
+        // Isolated leaf composable for full-screen continuity light bloom, Aura Path & Edge Portal
         TransferAuraOverlaysHost(
             viewModel = viewModel,
+            waveTime = waveTimeAnim.value,
+            originNormalized = originNormalized,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -818,6 +912,21 @@ private fun FilesTabHost(
         onAutoBeamBySwipe = { direction ->
             viewModel.swipeToSendStagedItems(direction)
         },
+        onPortalDragStart = { edge, normY, peer ->
+            viewModel.startDragPreCache(edge, normY, peer)
+        },
+        onPortalDragUpdate = { edge, normY, prox, peer, vx, vy ->
+            viewModel.updateDragEdgePortal(edge, normY, prox, peer, 0f, vx, vy)
+        },
+        onEdgeThresholdHaptic = { intensity ->
+            viewModel.triggerEdgeThresholdHaptic(intensity)
+        },
+        onPortalDragCancel = { peer ->
+            viewModel.cancelDragEdgePortal(peer)
+        },
+        onPortalBezelCross = { edge, normY, velX, peer, velY ->
+            viewModel.triggerBezelCrossSend(edge, normY, velX, peer, velY)
+        },
         onScanSubnet = { viewModel.scanSubnetNow() },
         onAddManualIp = { ip -> viewModel.addManualPeerIp(ip) },
         onSourceButtonPositioned = { offset -> viewModel.updateSourceButtonCoordinates(offset) },
@@ -920,6 +1029,7 @@ private fun SettingsTabHost(
     val customDeviceName by viewModel.customDeviceName.collectAsState()
     val localIpAddress by viewModel.localIpAddress.collectAsState()
     val advancedSettingsEnabled by viewModel.advancedSettingsEnabled.collectAsState()
+    val labConfig by viewModel.labConfig.collectAsState()
 
     BeamSettingsView(
         themeMode = themeMode,
@@ -953,19 +1063,29 @@ private fun SettingsTabHost(
         onRestartNetworkAndServer = { viewModel.restartNetworkAndServer() },
         onStopServer = { viewModel.stopReceiveServer() },
         onUpdateDeviceName = { viewModel.updateCustomDeviceName(it) },
-        onAdvancedSettingsChange = { viewModel.setAdvancedSettingsEnabled(it) }
+        onAdvancedSettingsChange = { viewModel.setAdvancedSettingsEnabled(it) },
+        labConfig = labConfig,
+        onUpdateLabConfig = { viewModel.updateLabConfig(it) },
+        onLabTestPairWave = { viewModel.runLabPairWave() },
+        onLabDragScrub = { viewModel.runLabDragScrub(it) },
+        onLabTestSingleTransfer = { viewModel.runLabTransferSimulation(1) },
+        onLabTestStackTransfer = { viewModel.runLabTransferSimulation(4) }
     )
 }
 
 @Composable
 private fun TransferAuraOverlaysHost(
     viewModel: BeamDropViewModel,
+    waveTime: Float = 0f,
+    originNormalized: Offset = Offset(1f, 0.5f),
     modifier: Modifier = Modifier
 ) {
     val animationsEnabled by viewModel.animationsEnabled.collectAsState()
     val auraIntensity by viewModel.auraIntensity.collectAsState()
     val isContactLocked by viewModel.isContactLocked.collectAsState()
     val auraPathState by viewModel.auraPathState.collectAsState()
+    val edgePortalState by viewModel.edgePortalState.collectAsState()
+    val labConfig by viewModel.labConfig.collectAsState()
     val isNfcScanning by viewModel.isNfcScanning.collectAsState()
 
     if (animationsEnabled) {
@@ -977,6 +1097,14 @@ private fun TransferAuraOverlaysHost(
 
         AuraPathCanvasOverlay(
             auraPathState = auraPathState,
+            modifier = modifier
+        )
+
+        EdgePortalOverlay(
+            portalState = edgePortalState,
+            labConfig = labConfig,
+            waveTime = waveTime,
+            originNormalized = originNormalized,
             modifier = modifier
         )
     }

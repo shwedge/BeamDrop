@@ -13,6 +13,8 @@ import android.util.Log
 import com.example.model.AuraPathState
 import com.example.model.BeamPeer
 import com.example.model.DeviceType
+import com.example.model.EdgePortalState
+import com.example.model.PortalPhase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +58,9 @@ class NetworkDiscoveryManager(
     private val _remoteAuraPathState = MutableStateFlow<AuraPathState?>(null)
     val remoteAuraPathState: StateFlow<AuraPathState?> = _remoteAuraPathState.asStateFlow()
 
+    private val _remotePortalState = MutableStateFlow<EdgePortalState?>(null)
+    val remotePortalState: StateFlow<EdgePortalState?> = _remotePortalState.asStateFlow()
+
     private val peerLastSeenMs = ConcurrentHashMap<String, Long>()
     private val lastUnicastReplyMs = ConcurrentHashMap<String, Long>()
 
@@ -75,6 +80,8 @@ class NetworkDiscoveryManager(
     private var isBackgrounded: Boolean = false
     @Volatile
     private var lastAuraSyncSentMs: Long = 0L
+    @Volatile
+    private var lastPortalSyncSentMs: Long = 0L
 
     private val _localIpAddress = MutableStateFlow("127.0.0.1")
     val localIpAddress: StateFlow<String> = _localIpAddress.asStateFlow()
@@ -637,6 +644,13 @@ class NetworkDiscoveryManager(
                                     timestampMs = System.currentTimeMillis()
                                 )
                             }
+                        } else if (command == "BEAMDROP_PORTAL") {
+                            if (!isSelfIp(senderSocketIp)) {
+                                val parsedPortal = EdgePortalState.fromPortalWirePacket(text, deviceName)
+                                if (parsedPortal != null) {
+                                    _remotePortalState.value = parsedPortal
+                                }
+                            }
                         } else if (command == "BEAMDROP_AURA_PATH") {
                             if (!isSelfIp(senderSocketIp)) {
                                 val parsedAura = AuraPathState.fromWirePacket(text, deviceName)
@@ -726,6 +740,58 @@ class NetworkDiscoveryManager(
                 if (isBoundaryEvent) {
                     delay(45L)
                     dispatchOnce()
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Streams real-time cross-device Edge-Portal & Prismatic Refraction coordinates over UDP 8989
+     * (~60Hz during live drag; immediate redundant dispatch on boundary events).
+     */
+    fun broadcastPortalSync(
+        state: EdgePortalState,
+        targetIp: String? = null
+    ) {
+        val now = System.currentTimeMillis()
+        val isBoundary = state.phase == PortalPhase.PAIR_IGNITE ||
+            state.phase == PortalPhase.BEZEL_CROSS ||
+            state.phase == PortalPhase.DRAG_CANCEL ||
+            state.phase == PortalPhase.COMPLETED
+        if (!isBoundary && now - lastPortalSyncSentMs < 16L) {
+            return
+        }
+        lastPortalSyncSentMs = now
+
+        scope.launch {
+            try {
+                val bytes = state.toPortalWirePacket().toByteArray(StandardCharsets.UTF_8)
+                val knownPeerIps = _discoveredPeers.value.keys.toSet()
+
+                fun dispatchPortal() {
+                    if (!targetIp.isNullOrBlank() && targetIp != "127.0.0.1") {
+                        try {
+                            sendUdpPacket(bytes, InetAddress.getByName(targetIp), 8989)
+                        } catch (_: Exception) {}
+                    }
+                    for (peerIp in knownPeerIps) {
+                        if (peerIp != targetIp && peerIp.isNotBlank() && peerIp != "127.0.0.1") {
+                            try {
+                                sendUdpPacket(bytes, InetAddress.getByName(peerIp), 8989)
+                            } catch (_: Exception) {}
+                        }
+                    }
+                    if (isBoundary || targetIp.isNullOrBlank() || targetIp == "127.0.0.1") {
+                        for (bcast in getSubnetBroadcastAddresses()) {
+                            sendUdpPacket(bytes, bcast, 8989)
+                        }
+                    }
+                }
+
+                dispatchPortal()
+                if (isBoundary) {
+                    delay(30L)
+                    dispatchPortal()
                 }
             } catch (_: Exception) {}
         }

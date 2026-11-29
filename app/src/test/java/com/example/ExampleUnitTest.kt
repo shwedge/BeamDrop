@@ -7,6 +7,7 @@ import com.example.model.DeviceType
 import com.example.model.SharableItem
 import com.example.model.ShareCategory
 import com.example.model.TransferState
+import com.example.portal.NtpClockSyncEstimator
 import com.example.ui.components.evaluateCubicBezier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -97,5 +98,18 @@ class ExampleUnitTest {
         val mid = evaluateCubicBezier(p0, p1, p2, p3, 0.5f)
         assertTrue(mid.x in 250f..350f)
         assertTrue(mid.y in 350f..500f)
+    }
+
+    @Test
+    fun testNtpClockOffsetMedianCalibration() {
+        val estimator = NtpClockSyncEstimator()
+        val peer = "192.168.1.44"
+        // Simulate peer clock ahead by +500ms with one jittery spike (+620ms)
+        estimator.recordSample(peer, t1 = 1000L, t2 = 1505L, t3 = 1506L, t4 = 1011L) // ((505) + (495))/2 = 500
+        estimator.recordSample(peer, t1 = 2000L, t2 = 2510L, t3 = 2512L, t4 = 2022L) // ((510) + (490))/2 = 500
+        estimator.recordSample(peer, t1 = 3000L, t2 = 3620L, t3 = 3622L, t4 = 3002L) // outlier: (620+620)/2 = 620
+        estimator.recordSample(peer, t1 = 4000L, t2 = 4504L, t3 = 4506L, t4 = 4010L) // (504+496)/2 = 500
+        estimator.recordSample(peer, t1 = 5000L, t2 = 5508L, t3 = 5510L, t4 = 5018L) // (508+492)/2 = 500
+        assertEquals(500L, estimator.getClockOffsetMs(peer))
     }
 }

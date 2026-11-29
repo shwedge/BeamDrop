@@ -161,7 +161,7 @@ tasks.register<Zip>("packageWindowsInstaller") {
   val distDir = layout.buildDirectory.dir("distributions")
 
   from(winDir) {
-    exclude("**/.git*", "**/bin/**", "**/obj/**")
+    exclude("**/.git*", "**/bin/**", "**/obj/**", "**/*.pfx", "**/*.key", "**/BeamDropApp.exe", "**/BeamDropInstaller.msi")
   }
 
   doFirst {
@@ -170,18 +170,25 @@ tasks.register<Zip>("packageWindowsInstaller") {
     println("  Official Publisher: Sajjad Hossain (sajjadhossain1508@gmail.com)")
     println("  Product Version:    2.4.0.0")
     println("  Windows Package:    BeamDropInstaller.msi / Package-BeamDropMsi.bat")
-    println("  Certificates:       SajjadHossain_CodeSigning.cer / .pfx")
+    println("  Certificates:       SajjadHossain_CodeSigning.cer")
     println("============================================================================")
 
     val winFolder = winDir.asFile
     val assetsFolder = assetsDir.asFile
     assetsFolder.mkdirs()
 
+    // Ensure private signing keys (.pfx / .key) never ship inside Android assets
+    listOf(
+      "SajjadHossain_CodeSigning.pfx",
+      "SajjadH0ssain_CodeSigning.pfx",
+      "SajjadH0ssain.key"
+    ).forEach { priv ->
+      assetsFolder.resolve(priv).delete()
+    }
+
     listOf(
       "SajjadHossain_CodeSigning.cer",
-      "SajjadHossain_CodeSigning.pfx",
-      "SajjadH0ssain_CodeSigning.cer",
-      "SajjadH0ssain_CodeSigning.pfx"
+      "SajjadH0ssain_CodeSigning.cer"
     ).forEach { name ->
       val f = winFolder.resolve(name)
       if (f.exists()) {

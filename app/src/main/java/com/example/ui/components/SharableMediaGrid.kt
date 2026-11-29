@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -68,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,14 +77,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import com.example.model.DeviceType
+import com.example.model.PortalEdge
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -124,6 +129,11 @@ fun SharableMediaGrid(
     onSwipePreviewPeer: (BeamPeer, String) -> Unit = { _, _ -> },
     onSwipePreviewDirection: (String) -> Unit = {},
     onAutoBeamBySwipe: (String) -> Unit = {},
+    onPortalDragStart: (PortalEdge, Float, BeamPeer?) -> Unit = { _, _, _ -> },
+    onPortalDragUpdate: (PortalEdge, Float, Float, BeamPeer?, Float, Float) -> Unit = { _, _, _, _, _, _ -> },
+    onEdgeThresholdHaptic: (Float) -> Unit = {},
+    onPortalDragCancel: (BeamPeer?) -> Unit = {},
+    onPortalBezelCross: (PortalEdge, Float, Float, BeamPeer?, Float) -> Unit = { _, _, _, _, _ -> },
     onScanSubnet: () -> Unit = {},
     onAddManualIp: (String) -> Unit = {},
     onSourceButtonPositioned: (Offset) -> Unit = {},
@@ -332,6 +342,11 @@ fun SharableMediaGrid(
                             onSwipePreviewDirection(direction)
                         }
                     },
+                    onPortalDragStart = onPortalDragStart,
+                    onPortalDragUpdate = onPortalDragUpdate,
+                    onEdgeThresholdHaptic = onEdgeThresholdHaptic,
+                    onPortalDragCancel = onPortalDragCancel,
+                    onPortalBezelCross = onPortalBezelCross,
                     onAutoBeamSwipe = { direction ->
                         if (activeTargetPeer != null) {
                             onSelectPeerToSendWithDirection(activeTargetPeer, direction)
@@ -706,6 +721,11 @@ private fun StagedFolderSwipeCard(
     onClearSelection: () -> Unit,
     onOpenPlainTextDialog: () -> Unit = {},
     onSwipePreview: (BeamPeer?, String) -> Unit = { _, _ -> },
+    onPortalDragStart: (PortalEdge, Float, BeamPeer?) -> Unit = { _, _, _ -> },
+    onPortalDragUpdate: (PortalEdge, Float, Float, BeamPeer?, Float, Float) -> Unit = { _, _, _, _, _, _ -> },
+    onEdgeThresholdHaptic: (Float) -> Unit = {},
+    onPortalDragCancel: (BeamPeer?) -> Unit = {},
+    onPortalBezelCross: (PortalEdge, Float, Float, BeamPeer?, Float) -> Unit = { _, _, _, _, _ -> },
     onAutoBeamSwipe: (String) -> Unit = {},
     onBeamToPeer: (BeamPeer, String) -> Unit,
     modifier: Modifier = Modifier
@@ -714,9 +734,15 @@ private fun StagedFolderSwipeCard(
     val dragXAnim = remember { Animatable(0f) }
     var isDragging by remember { mutableStateOf(false) }
     var hasAutoTriggeredInCurrentGesture by remember { mutableStateOf(false) }
+    var firedTick60 by remember { mutableStateOf(false) }
+    var firedTick82 by remember { mutableStateOf(false) }
     var cardWidthPx by remember { mutableStateOf(0f) }
+    var cardTopYPx by remember { mutableStateOf(0f) }
+    var cardHeightPx by remember { mutableStateOf(200f) }
+    var lastFingerNormY by remember { mutableStateOf(0.5f) }
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val rootView = LocalView.current
 
     val activePeer = selectedTargetPeer ?: nearbyPeers.firstOrNull()
     val dragX = dragXAnim.value
@@ -730,7 +756,14 @@ private fun StagedFolderSwipeCard(
     val isPastSeventyPercent = swipeRatio >= 0.70f
 
     val previewThresholdPx = remember(density) { with(density) { 12.dp.toPx() } }
+    val flingVelocityThresholdPx = remember(density) { with(density) { 1400.dp.toPx() } }
     val determinedDirection = if (dragX >= 0f) "RIGHT" else "LEFT"
+
+    val liftScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.06f else 1f,
+        animationSpec = spring(stiffness = 400f, dampingRatio = 0.78f),
+        label = "card_lift_scale"
+    )
 
     val activeTheme = com.example.ui.theme.ActiveBeamThemeState.current
     val MintTeal = activeTheme.primaryAccent
@@ -743,52 +776,89 @@ private fun StagedFolderSwipeCard(
             .onSizeChanged { size ->
                 if (size.width > 0) {
                     cardWidthPx = size.width.toFloat()
+                    cardHeightPx = size.height.toFloat()
                 }
+            }
+            .onGloballyPositioned { coords ->
+                cardTopYPx = coords.positionInRoot().y
             }
             .graphicsLayer {
                 translationX = dragX
-                rotationZ = (dragX * 0.035f).coerceIn(-10f, 10f)
-                val scale = if (isDragging) 1.03f else 1f
-                scaleX = scale
-                scaleY = scale
+                rotationZ = (dragX * 0.025f).coerceIn(-8f, 8f)
+                rotationY = ((dragX / effectiveWidthPx) * 22f).coerceIn(-22f, 22f)
+                cameraDistance = 12f * density.density
+                scaleX = liftScale
+                scaleY = liftScale
+                // Keep in-grid card invisible while the unblurred sharp copy floats above 24dp blur layer
+                alpha = if (isDragging && kotlin.math.abs(dragX) > previewThresholdPx) 0.05f else 1f
+                clip = hasAutoTriggeredInCurrentGesture
             }
+            .shadow(elevation = if (isDragging) 16.dp else 4.dp, shape = RoundedCornerShape(14.dp))
             .glassLiquidCard(
-                cornerRadius = 20.dp,
+                cornerRadius = 14.dp,
                 tintColor = if (isPastSeventyPercent) ElectricCyan else MintTeal,
                 secondaryTint = if (isPastSeventyPercent) RadiantPurple else ElectricCyan,
                 baseColor = SelectionCardBg,
                 baseAlpha = if (isDragging) 0.34f else 0.24f
             )
             .pointerInput(stagedItems.size) {
+                val velocityTracker = VelocityTracker()
                 detectHorizontalDragGestures(
-                    onDragStart = {
+                    onDragStart = { startOffset ->
                         isDragging = true
                         hasAutoTriggeredInCurrentGesture = false
+                        firedTick60 = false
+                        firedTick82 = false
+                        velocityTracker.resetTracking()
+                        val screenH = rootView.height.toFloat().coerceAtLeast(1f)
+                        lastFingerNormY = ((cardTopYPx + startOffset.y) / screenH).coerceIn(0.08f, 0.92f)
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onPortalDragStart(PortalEdge.RIGHT, lastFingerNormY, activePeer)
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
                         if (hasAutoTriggeredInCurrentGesture) return@detectHorizontalDragGestures
                         coroutineScope.launch {
                             val nextX = dragXAnim.value + dragAmount
                             dragXAnim.snapTo(nextX)
                             val liveDir = if (nextX >= 0f) "RIGHT" else "LEFT"
+                            val liveEdge = if (nextX >= 0f) PortalEdge.RIGHT else PortalEdge.LEFT
+                            val screenH = rootView.height.toFloat().coerceAtLeast(1f)
+                            val screenW = rootView.width.toFloat().coerceAtLeast(1f)
+                            val normY = ((cardTopYPx + change.position.y) / screenH).coerceIn(0.08f, 0.92f)
+                            lastFingerNormY = normY
+                            val liveRatio = (kotlin.math.abs(nextX) / fullSwipeSpanPx).coerceIn(0f, 1f)
+
+                            if (!firedTick60 && liveRatio >= 0.60f) {
+                                firedTick60 = true
+                                onEdgeThresholdHaptic(0.55f)
+                            }
+                            if (!firedTick82 && liveRatio >= 0.82f) {
+                                firedTick82 = true
+                                onEdgeThresholdHaptic(0.90f)
+                            }
+
+                            val vel = velocityTracker.calculateVelocity()
+                            val vxNorm = (vel.x / screenW).coerceIn(-6f, 6f)
+                            val vyNorm = (vel.y / screenH).coerceIn(-6f, 6f)
                             if (kotlin.math.abs(nextX) >= previewThresholdPx) {
                                 onSwipePreview(activePeer, liveDir)
+                                onPortalDragUpdate(liveEdge, normY, liveRatio, activePeer, vxNorm, vyNorm)
                             }
-                            val liveRatio = (kotlin.math.abs(nextX) / fullSwipeSpanPx).coerceIn(0f, 1f)
-                            // Immediately fire auto-send as soon as user swipes past 70% without needing to touch receiver!
-                            if (liveRatio >= 0.70f && !hasAutoTriggeredInCurrentGesture) {
+                            // Immediately cross the bezel once dragged >=70% of swipe span OR flicked > 1400 dp/s
+                            val isHighVelocityFling = kotlin.math.abs(vel.x) >= flingVelocityThresholdPx && kotlin.math.abs(nextX) >= previewThresholdPx * 2f
+                            if ((liveRatio >= 0.70f || isHighVelocityFling) && !hasAutoTriggeredInCurrentGesture) {
                                 hasAutoTriggeredInCurrentGesture = true
                                 isDragging = false
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onSwipePreview(activePeer, liveDir)
-                                val flingTargetX = if (liveDir == "RIGHT") effectiveWidthPx * 0.95f else -effectiveWidthPx * 0.95f
+                                onPortalBezelCross(liveEdge, normY, vxNorm.takeIf { kotlin.math.abs(it) > 0.2f } ?: 1.45f, activePeer, vyNorm)
+                                val flingTargetX = if (liveDir == "RIGHT") effectiveWidthPx * 1.35f else -effectiveWidthPx * 1.35f
                                 dragXAnim.animateTo(
                                     targetValue = flingTargetX,
-                                    animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                                 )
-                                onAutoBeamSwipe(liveDir)
                                 dragXAnim.snapTo(0f)
                             }
                         }
@@ -796,22 +866,30 @@ private fun StagedFolderSwipeCard(
                     onDragEnd = {
                         isDragging = false
                         if (!hasAutoTriggeredInCurrentGesture) {
+                            val vel = velocityTracker.calculateVelocity()
+                            val screenW = rootView.width.toFloat().coerceAtLeast(1f)
+                            val screenH = rootView.height.toFloat().coerceAtLeast(1f)
+                            val vxNorm = (vel.x / screenW).coerceIn(-6f, 6f)
+                            val vyNorm = (vel.y / screenH).coerceIn(-6f, 6f)
                             val endRatio = (kotlin.math.abs(dragXAnim.value) / fullSwipeSpanPx).coerceIn(0f, 1f)
                             val endDir = if (dragXAnim.value >= 0f) "RIGHT" else "LEFT"
-                            if (endRatio >= 0.70f) {
+                            val endEdge = if (dragXAnim.value >= 0f) PortalEdge.RIGHT else PortalEdge.LEFT
+                            val isHighVelocityFling = kotlin.math.abs(vel.x) >= flingVelocityThresholdPx && kotlin.math.abs(dragXAnim.value) >= previewThresholdPx
+                            if (endRatio >= 0.70f || isHighVelocityFling) {
                                 hasAutoTriggeredInCurrentGesture = true
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 coroutineScope.launch {
                                     onSwipePreview(activePeer, endDir)
-                                    val flingTargetX = if (endDir == "RIGHT") effectiveWidthPx * 0.95f else -effectiveWidthPx * 0.95f
+                                    onPortalBezelCross(endEdge, lastFingerNormY, vxNorm.takeIf { kotlin.math.abs(it) > 0.2f } ?: 1.25f, activePeer, vyNorm)
+                                    val flingTargetX = if (endDir == "RIGHT") effectiveWidthPx * 1.35f else -effectiveWidthPx * 1.35f
                                     dragXAnim.animateTo(
                                         targetValue = flingTargetX,
-                                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                                     )
-                                    onAutoBeamSwipe(endDir)
                                     dragXAnim.snapTo(0f)
                                 }
                             } else {
+                                onPortalDragCancel(activePeer)
                                 coroutineScope.launch {
                                     dragXAnim.animateTo(
                                         targetValue = 0f,
@@ -827,6 +905,7 @@ private fun StagedFolderSwipeCard(
                     onDragCancel = {
                         isDragging = false
                         hasAutoTriggeredInCurrentGesture = false
+                        onPortalDragCancel(activePeer)
                         coroutineScope.launch {
                             dragXAnim.animateTo(
                                 targetValue = 0f,

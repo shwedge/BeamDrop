@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -17,7 +17,9 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Media3D;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Windows.Interop;
@@ -92,6 +94,239 @@ namespace BeamDropWindows
         public string Timestamp { get; set; }
     }
 
+    public class ReceivedFileRecord
+    {
+        public string Id { get; set; }
+        public string FileName { get; set; }
+        public string FilePath { get; set; }
+        public long FileSize { get; set; }
+        public string DeviceName { get; set; }
+        public string SenderIp { get; set; }
+        public DateTime Timestamp { get; set; }
+        public string FormattedDate { get { return Timestamp.ToString("MMM d, yyyy"); } }
+        public string FormattedExactTime { get { return Timestamp.ToString("hh:mm:ss tt"); } }
+        public string FormattedSize { get { return MainWindow.FormatFileSize(FileSize); } }
+    }
+
+    public static class ReceivingHistoryManager
+    {
+        private static readonly object _syncLock = new object();
+        private static List<ReceivedFileRecord> _cachedHistory = null;
+
+        public static string GetHistoryFilePath()
+        {
+            try
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Programs", "Sajjad Hossain Mridul", "BeamDrop");
+                if (Directory.Exists(dir)) return Path.Combine(dir, "receiving_history.json");
+
+                string appData = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeamDrop");
+                if (!Directory.Exists(appData)) Directory.CreateDirectory(appData);
+                return Path.Combine(appData, "receiving_history.json");
+            }
+            catch
+            {
+                return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "receiving_history.json");
+            }
+        }
+
+        public static List<ReceivedFileRecord> LoadHistory(string downloadDir = null)
+        {
+            lock (_syncLock)
+            {
+                if (_cachedHistory != null) return _cachedHistory;
+
+                string filePath = GetHistoryFilePath();
+                _cachedHistory = new List<ReceivedFileRecord>();
+
+                if (File.Exists(filePath))
+                {
+                    try
+                    {
+                        string json = File.ReadAllText(filePath, Encoding.UTF8);
+                        _cachedHistory = DeserializeRecords(json);
+                    }
+                    catch { }
+                }
+
+                // If empty, seed from existing downloaded files so the user immediately has history
+                if (_cachedHistory.Count == 0 && !string.IsNullOrEmpty(downloadDir) && Directory.Exists(downloadDir))
+                {
+                    try
+                    {
+                        var di = new DirectoryInfo(downloadDir);
+                        var recentFiles = di.GetFiles("*", SearchOption.TopDirectoryOnly)
+                            .Where(f => !f.Name.StartsWith(".") && f.Extension != ".tmp")
+                            .OrderByDescending(f => f.LastWriteTime)
+                            .Take(25);
+
+                        foreach (var f in recentFiles)
+                        {
+                            _cachedHistory.Add(new ReceivedFileRecord
+                            {
+                                Id = "rec_" + f.CreationTime.Ticks,
+                                FileName = f.Name,
+                                FilePath = f.FullName,
+                                FileSize = f.Length,
+                                DeviceName = "Connected Device",
+                                SenderIp = "192.168.1.*",
+                                Timestamp = f.LastWriteTime
+                            });
+                        }
+
+                        if (_cachedHistory.Count > 0)
+                        {
+                            SaveHistory(_cachedHistory);
+                        }
+                    }
+                    catch { }
+                }
+
+                return _cachedHistory;
+            }
+        }
+
+        public static void AddRecord(string fileName, string filePath, long fileSize, string deviceName, string senderIp, DateTime? time = null)
+        {
+            lock (_syncLock)
+            {
+                if (_cachedHistory == null) _cachedHistory = LoadHistory();
+
+                // Prevent duplicate history cards when overwriting/receiving the exact same file path & size
+                var existing = _cachedHistory.FirstOrDefault(r =>
+                    !string.IsNullOrEmpty(filePath) &&
+                    string.Equals(r.FilePath, filePath, StringComparison.OrdinalIgnoreCase) &&
+                    r.FileSize == fileSize);
+                if (existing != null)
+                {
+                    _cachedHistory.Remove(existing);
+                }
+
+                var rec = new ReceivedFileRecord
+                {
+                    Id = "rec_" + DateTime.UtcNow.Ticks,
+                    FileName = fileName,
+                    FilePath = filePath,
+                    FileSize = fileSize,
+                    DeviceName = !string.IsNullOrEmpty(deviceName) ? deviceName : "Remote Peer",
+                    SenderIp = !string.IsNullOrEmpty(senderIp) ? senderIp : "127.0.0.1",
+                    Timestamp = time ?? DateTime.Now
+                };
+
+                _cachedHistory.Insert(0, rec);
+                if (_cachedHistory.Count > 150)
+                {
+                    _cachedHistory = _cachedHistory.Take(150).ToList();
+                }
+
+                SaveHistory(_cachedHistory);
+            }
+        }
+
+        public static void ClearHistory()
+        {
+            lock (_syncLock)
+            {
+                if (_cachedHistory == null) _cachedHistory = new List<ReceivedFileRecord>();
+                _cachedHistory.Clear();
+                SaveHistory(_cachedHistory);
+            }
+        }
+
+        public static void SaveHistory(List<ReceivedFileRecord> records)
+        {
+            try
+            {
+                string filePath = GetHistoryFilePath();
+                string dir = Path.GetDirectoryName(filePath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+
+                string json = SerializeRecords(records);
+                File.WriteAllText(filePath, json, Encoding.UTF8);
+            }
+            catch { }
+        }
+
+        private static string SerializeRecords(List<ReceivedFileRecord> list)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("[");
+            for (int i = 0; i < list.Count; i++)
+            {
+                var r = list[i];
+                sb.AppendLine("  {");
+                sb.AppendLine(string.Format("    \"id\": \"{0}\",", EscapeJson(r.Id)));
+                sb.AppendLine(string.Format("    \"fileName\": \"{0}\",", EscapeJson(r.FileName)));
+                sb.AppendLine(string.Format("    \"filePath\": \"{0}\",", EscapeJson(r.FilePath)));
+                sb.AppendLine(string.Format("    \"fileSize\": {0},", r.FileSize));
+                sb.AppendLine(string.Format("    \"deviceName\": \"{0}\",", EscapeJson(r.DeviceName)));
+                sb.AppendLine(string.Format("    \"senderIp\": \"{0}\",", EscapeJson(r.SenderIp)));
+                sb.AppendLine(string.Format("    \"timestamp\": \"{0}\"", r.Timestamp.ToString("yyyy-MM-ddTHH:mm:ss")));
+                sb.Append("  }");
+                if (i < list.Count - 1) sb.Append(",");
+                sb.AppendLine();
+            }
+            sb.AppendLine("]");
+            return sb.ToString();
+        }
+
+        private static List<ReceivedFileRecord> DeserializeRecords(string json)
+        {
+            var list = new List<ReceivedFileRecord>();
+            if (string.IsNullOrEmpty(json)) return list;
+
+            var matches = System.Text.RegularExpressions.Regex.Matches(json, @"\{[^{}]*\}");
+            foreach (System.Text.RegularExpressions.Match m in matches)
+            {
+                string block = m.Value;
+                var rec = new ReceivedFileRecord();
+                rec.Id = ExtractJsonVal(block, "id");
+                rec.FileName = ExtractJsonVal(block, "fileName");
+                rec.FilePath = ExtractJsonVal(block, "filePath");
+                if (!string.IsNullOrEmpty(rec.FilePath))
+                {
+                    rec.FilePath = System.Text.RegularExpressions.Regex.Replace(rec.FilePath, @"\\{2,}", @"\");
+                }
+                long size;
+                if (long.TryParse(ExtractJsonVal(block, "fileSize"), out size)) rec.FileSize = size;
+                rec.DeviceName = ExtractJsonVal(block, "deviceName");
+                rec.SenderIp = ExtractJsonVal(block, "senderIp");
+                DateTime dt;
+                if (DateTime.TryParse(ExtractJsonVal(block, "timestamp"), out dt))
+                    rec.Timestamp = dt;
+                else
+                    rec.Timestamp = DateTime.Now;
+
+                if (!string.IsNullOrEmpty(rec.FileName))
+                {
+                    list.Add(rec);
+                }
+            }
+            return list;
+        }
+
+        private static string ExtractJsonVal(string block, string key)
+        {
+            var strMatch = System.Text.RegularExpressions.Regex.Match(block, "\"" + key + "\"\\s*:\\s*\"((?:\\\\\"|[^\"])*)\"");
+            if (strMatch.Success)
+            {
+                string raw = strMatch.Groups[1].Value;
+                return raw.Replace("\\\"", "\"").Replace("\\\\", "\\").Replace("\\n", "\n").Replace("\\r", "\r").Trim();
+            }
+            var numMatch = System.Text.RegularExpressions.Regex.Match(block, "\"" + key + "\"\\s*:\\s*([^\"\\r\\n,}]+)");
+            return numMatch.Success ? numMatch.Groups[1].Value.Trim() : "";
+        }
+
+        private static string EscapeJson(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r");
+        }
+    }
+
     /// <summary>
     /// Shared cross-platform animation state between Android and Windows that drives the
     /// Canvas-based 'Aura Path' representing the file payload migrating from the source
@@ -144,6 +379,8 @@ namespace BeamDropWindows
         public bool TurboSpeedMode { get; set; }
         public bool AnimationsEnabled { get; set; }
         public bool AutoFinishEnabled { get; set; }
+        public string ThemeMode { get; set; }
+        public string ColorTheme { get; set; }
 
         public BeamDropSettings()
         {
@@ -157,6 +394,8 @@ namespace BeamDropWindows
             TurboSpeedMode = true;
             AnimationsEnabled = true;
             AutoFinishEnabled = true;
+            ThemeMode = "Dark";
+            ColorTheme = "LocalSend";
         }
 
         private static string GetConfigPath()
@@ -186,6 +425,8 @@ namespace BeamDropWindows
                     s.TurboSpeedMode = ExtractJsonBool(json, "TurboSpeedMode", s.TurboSpeedMode);
                     s.AnimationsEnabled = ExtractJsonBool(json, "AnimationsEnabled", s.AnimationsEnabled);
                     s.AutoFinishEnabled = ExtractJsonBool(json, "AutoFinishEnabled", s.AutoFinishEnabled);
+                    s.ThemeMode = ExtractJsonString(json, "ThemeMode", s.ThemeMode);
+                    s.ColorTheme = ExtractJsonString(json, "ColorTheme", s.ColorTheme);
                 }
             }
             catch { }
@@ -208,7 +449,9 @@ namespace BeamDropWindows
                 sb.AppendLine(string.Format("  \"AutoAcceptFiles\": {0},", AutoAcceptFiles.ToString().ToLowerInvariant()));
                 sb.AppendLine(string.Format("  \"TurboSpeedMode\": {0},", TurboSpeedMode.ToString().ToLowerInvariant()));
                 sb.AppendLine(string.Format("  \"AnimationsEnabled\": {0},", AnimationsEnabled.ToString().ToLowerInvariant()));
-                sb.AppendLine(string.Format("  \"AutoFinishEnabled\": {0}", AutoFinishEnabled.ToString().ToLowerInvariant()));
+                sb.AppendLine(string.Format("  \"AutoFinishEnabled\": {0},", AutoFinishEnabled.ToString().ToLowerInvariant()));
+                sb.AppendLine(string.Format("  \"ThemeMode\": \"{0}\",", EscapeJson(ThemeMode)));
+                sb.AppendLine(string.Format("  \"ColorTheme\": \"{0}\"", EscapeJson(ColorTheme)));
                 sb.AppendLine("}");
                 File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
             }
@@ -320,6 +563,549 @@ namespace BeamDropWindows
             Content = stack;
 
             Loaded += (s, e) => { box.Focus(); box.SelectAll(); };
+        }
+    }
+
+    public class NetworkInfoDialog : Window
+    {
+        private readonly Action _onTriggerScan;
+        private readonly ConcurrentDictionary<string, PeerNode> _peers;
+        private readonly TextBlock _peersCountText;
+        private readonly StackPanel _peersListStack;
+        private readonly TextBlock _scanStatusText;
+        private readonly string _deviceName;
+        private readonly string _deviceId;
+        private readonly string _localIp;
+        private readonly int _tcpPort;
+        private readonly int _udpPort;
+        private readonly string _downloadDir;
+        private readonly bool _isDark;
+
+        public NetworkInfoDialog(
+            bool isDark,
+            string deviceName,
+            string deviceId,
+            string localIp,
+            int tcpPort,
+            int udpPort,
+            ConcurrentDictionary<string, PeerNode> peers,
+            string downloadDir,
+            Action onTriggerScan)
+        {
+            _isDark = isDark;
+            _deviceName = deviceName;
+            _deviceId = deviceId;
+            _localIp = localIp;
+            _tcpPort = tcpPort;
+            _udpPort = udpPort;
+            _peers = peers;
+            _downloadDir = downloadDir;
+            _onTriggerScan = onTriggerScan;
+
+            Title = "BeamDrop — Network & Discovery Diagnostics";
+            Width = 630;
+            Height = 670;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            ResizeMode = ResizeMode.NoResize;
+            WindowStyle = WindowStyle.ToolWindow;
+
+            Color bg = isDark ? Color.FromRgb(11, 18, 30) : Color.FromRgb(248, 250, 252);
+            Color textCol = isDark ? Color.FromRgb(241, 245, 249) : Color.FromRgb(15, 23, 42);
+            Color textMuted = isDark ? Color.FromRgb(148, 163, 184) : Color.FromRgb(100, 116, 139);
+            Color cardBg = isDark ? Color.FromArgb(170, 18, 28, 44) : Color.FromArgb(220, 255, 255, 255);
+            Color cardBorder = isDark ? Color.FromArgb(60, 58, 228, 204) : Color.FromArgb(80, 200, 210, 220);
+            Color cyanAccent = Color.FromRgb(58, 228, 204);
+            Color purpleAccent = Color.FromRgb(172, 92, 246);
+
+            Background = new SolidColorBrush(bg);
+            Foreground = new SolidColorBrush(textCol);
+            FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI");
+
+            SourceInitialized += (s, e) =>
+            {
+                try
+                {
+                    var helper = new System.Windows.Interop.WindowInteropHelper(this);
+                    MainWindow.ApplyHwndTitleBar(helper.Handle, _isDark);
+                }
+                catch { }
+            };
+
+            var rootDock = new DockPanel { Margin = new Thickness(24, 20, 24, 20) };
+
+            // 1. Header Section
+            var headerDock = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
+            DockPanel.SetDock(headerDock, Dock.Top);
+
+            var logoBadge = new Border
+            {
+                Width = 44,
+                Height = 44,
+                CornerRadius = new CornerRadius(12),
+                Background = new LinearGradientBrush(cyanAccent, purpleAccent, new Point(0, 0), new Point(1, 1)),
+                Margin = new Thickness(0, 0, 14, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var diagCanvas = new Canvas
+            {
+                Width = 24,
+                Height = 24,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var diagPath1 = new SystemPath
+            {
+                Data = Geometry.Parse("M3,14 A9,9 0 0,1 21,14"),
+                Stroke = Brushes.White,
+                StrokeThickness = 2.0,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            };
+            var diagPath2 = new SystemPath
+            {
+                Data = Geometry.Parse("M6,17 A6,6 0 0,1 18,17"),
+                Stroke = Brushes.White,
+                StrokeThickness = 2.0,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            };
+            var diagDot = new Ellipse { Width = 4, Height = 4, Fill = Brushes.White };
+            Canvas.SetLeft(diagDot, 10);
+            Canvas.SetTop(diagDot, 18);
+            diagCanvas.Children.Add(diagPath1);
+            diagCanvas.Children.Add(diagPath2);
+            diagCanvas.Children.Add(diagDot);
+            logoBadge.Child = diagCanvas;
+            DockPanel.SetDock(logoBadge, Dock.Left);
+            headerDock.Children.Add(logoBadge);
+
+            var titleCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            titleCol.Children.Add(new TextBlock
+            {
+                Text = "Network Diagnostics & Status",
+                FontSize = 20,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(textCol)
+            });
+            titleCol.Children.Add(new TextBlock
+            {
+                Text = "Live Wi-Fi Subnet Topology, Ports & Multi-Device Discovery",
+                FontSize = 12,
+                Foreground = new SolidColorBrush(textMuted),
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+            headerDock.Children.Add(titleCol);
+            rootDock.Children.Add(headerDock);
+
+            // 2. Footer Section: Action Buttons
+            var footerDock = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
+            DockPanel.SetDock(footerDock, Dock.Bottom);
+
+            var closeBtn = new Border
+            {
+                Height = 38,
+                Padding = new Thickness(24, 0, 24, 0),
+                CornerRadius = new CornerRadius(10),
+                Background = new LinearGradientBrush(cyanAccent, Color.FromRgb(45, 212, 191), new Point(0, 0), new Point(1, 1)),
+                Cursor = Cursors.Hand,
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            var closeText = new TextBlock
+            {
+                Text = "Done",
+                FontWeight = FontWeights.Bold,
+                FontSize = 13,
+                Foreground = new SolidColorBrush(Color.FromRgb(11, 18, 30)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            closeBtn.Child = closeText;
+            closeBtn.MouseLeftButtonUp += (s, e) => Close();
+            DockPanel.SetDock(closeBtn, Dock.Right);
+            footerDock.Children.Add(closeBtn);
+
+            var leftActions = new StackPanel { Orientation = Orientation.Horizontal };
+
+            var scanBtn = new Border
+            {
+                Height = 38,
+                Padding = new Thickness(16, 0, 16, 0),
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(40, cyanAccent.R, cyanAccent.G, cyanAccent.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(90, cyanAccent.R, cyanAccent.G, cyanAccent.B)),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                Margin = new Thickness(0, 0, 10, 0)
+            };
+            scanBtn.Child = new TextBlock
+            {
+                Text = "Probe Subnet Now",
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12.5,
+                Foreground = new SolidColorBrush(cyanAccent),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            scanBtn.MouseLeftButtonUp += (s, e) =>
+            {
+                if (_onTriggerScan != null)
+                {
+                    _onTriggerScan();
+                    _scanStatusText.Text = "Scanning 254 subnet hosts on ports " + _tcpPort + " & " + _udpPort + "...";
+                    _scanStatusText.Foreground = new SolidColorBrush(cyanAccent);
+                }
+            };
+            leftActions.Children.Add(scanBtn);
+
+            var copyDiagBtn = new Border
+            {
+                Height = 38,
+                Padding = new Thickness(14, 0, 14, 0),
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(25, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(cardBorder),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand
+            };
+            copyDiagBtn.Child = new TextBlock
+            {
+                Text = "Copy Diagnostics",
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12.5,
+                Foreground = new SolidColorBrush(textCol),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            copyDiagBtn.MouseLeftButtonUp += (s, e) =>
+            {
+                try
+                {
+                    string report = GenerateDiagnosticReport();
+                    Clipboard.SetText(report);
+                    MessageBox.Show(this, "Network diagnostic report copied to clipboard!", "Copied", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch { }
+            };
+            leftActions.Children.Add(copyDiagBtn);
+            footerDock.Children.Add(leftActions);
+            rootDock.Children.Add(footerDock);
+
+            // 3. Center Section: Scrollable Diagnostic Cards
+            var scroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Focusable = false
+            };
+            var cardsStack = new StackPanel { Margin = new Thickness(0, 0, 4, 0) };
+
+            // Card 1: Device & Local Network Interface
+            var card1 = CreateCard(cardBg, cardBorder);
+            var c1Stack = new StackPanel();
+            c1Stack.Children.Add(CreateSectionTitle("Local Device & Network Adapter", cyanAccent));
+            AddDetailRow(c1Stack, "Device Name", _deviceName, textCol, textMuted);
+            AddDetailRow(c1Stack, "Unique Device ID", _deviceId, textCol, textMuted);
+
+            string adapterName = "Realtek / Intel Gaming Controller";
+            string subnetMask = "255.255.255.0";
+            string gateway = "192.168.1.1";
+            string macAddress = "N/A";
+            GetAdapterDetails(out adapterName, out subnetMask, out gateway, out macAddress);
+
+            AddDetailRow(c1Stack, "Active Adapter", adapterName, textCol, textMuted);
+            AddDetailRow(c1Stack, "Primary IPv4", _localIp + " (#" + (_localIp.Split('.').LastOrDefault() ?? "100") + ")", cyanAccent, textMuted, true);
+            AddDetailRow(c1Stack, "Subnet Mask / CIDR", subnetMask + " (" + GetSubnetRange(_localIp, subnetMask) + ")", textCol, textMuted);
+            AddDetailRow(c1Stack, "Default Gateway", gateway, textCol, textMuted);
+            AddDetailRow(c1Stack, "Physical MAC", macAddress, textCol, textMuted);
+            card1.Child = c1Stack;
+            cardsStack.Children.Add(card1);
+
+            // Card 2: Continuity Engine Protocols & Ports
+            var card2 = CreateCard(cardBg, cardBorder);
+            var c2Stack = new StackPanel();
+            c2Stack.Children.Add(CreateSectionTitle("BeamDrop Continuity Protocol Engines", purpleAccent));
+            AddDetailRow(c2Stack, "High-Speed TCP Socket", "Port " + _tcpPort + " (Active \u2022 4MB Turbo Socket Window)", cyanAccent, textMuted);
+            AddDetailRow(c2Stack, "UDP Multicast Beacon", "Port " + _udpPort + " (Active \u2022 2.5s Subnet Broadcast)", cyanAccent, textMuted);
+            AddDetailRow(c2Stack, "Zero-Config mDNS", "_beamdrop._tcp.local (Broadcasting on Subnet)", cyanAccent, textMuted);
+            AddDetailRow(c2Stack, "Security & Handshake", "P2P Token Handshake \u2022 Zero Cloud Relay", textCol, textMuted);
+            card2.Child = c2Stack;
+            cardsStack.Children.Add(card2);
+
+            // Card 3: Discovered Peers
+            var card3 = CreateCard(cardBg, cardBorder);
+            var c3Stack = new StackPanel();
+
+            var peersTitleRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            _peersCountText = new TextBlock
+            {
+                Text = _peers.Count + " Online",
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(cyanAccent)
+            };
+            var peersPill = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(40, cyanAccent.R, cyanAccent.G, cyanAccent.B)),
+                Padding = new Thickness(8, 2, 8, 2),
+                Child = _peersCountText
+            };
+            DockPanel.SetDock(peersPill, Dock.Right);
+            peersTitleRow.Children.Add(peersPill);
+            peersTitleRow.Children.Add(CreateSectionTitle("Discovered Devices on Local Wi-Fi", cyanAccent));
+            c3Stack.Children.Add(peersTitleRow);
+
+            _scanStatusText = new TextBlock
+            {
+                Text = _peers.Count > 0 ? "Real-time discovery active. Tap 'Probe Subnet Now' to refresh." : "No peers detected yet. Ensure your Android phone is on the same Wi-Fi.",
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(textMuted),
+                Margin = new Thickness(0, 0, 0, 10),
+                TextWrapping = TextWrapping.Wrap
+            };
+            c3Stack.Children.Add(_scanStatusText);
+
+            _peersListStack = new StackPanel();
+            PopulatePeersListUi(_peersListStack, textCol, textMuted, cyanAccent);
+            c3Stack.Children.Add(_peersListStack);
+            card3.Child = c3Stack;
+            cardsStack.Children.Add(card3);
+
+            // Card 4: Destination & Storage
+            var card4 = CreateCard(cardBg, cardBorder);
+            var c4Stack = new StackPanel();
+            c4Stack.Children.Add(CreateSectionTitle("Storage Destination", cyanAccent));
+            AddDetailRow(c4Stack, "Download Folder", _downloadDir, textCol, textMuted);
+
+            string driveSpace = GetDriveFreeSpace(_downloadDir);
+            AddDetailRow(c4Stack, "Storage Available", driveSpace, cyanAccent, textMuted);
+            card4.Child = c4Stack;
+            cardsStack.Children.Add(card4);
+
+            scroll.Content = cardsStack;
+            rootDock.Children.Add(scroll);
+
+            Content = rootDock;
+        }
+
+        private static Border CreateCard(Color bg, Color border)
+        {
+            return new Border
+            {
+                Background = new SolidColorBrush(bg),
+                BorderBrush = new SolidColorBrush(border),
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(16, 14, 16, 14),
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+        }
+
+        private static TextBlock CreateSectionTitle(string text, Color accent)
+        {
+            return new TextBlock
+            {
+                Text = text,
+                FontSize = 13.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(accent),
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+        }
+
+        private static void AddDetailRow(StackPanel parent, string label, string value, Color valColor, Color labelColor, bool isIp = false)
+        {
+            var dock = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+            dock.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 12.5,
+                Foreground = new SolidColorBrush(labelColor),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var valStack = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var valText = new TextBlock
+            {
+                Text = value,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(valColor),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 340
+            };
+            valStack.Children.Add(valText);
+
+            if (isIp)
+            {
+                var copyBtn = new Border
+                {
+                    CornerRadius = new CornerRadius(6),
+                    Background = new SolidColorBrush(Color.FromArgb(40, 58, 228, 204)),
+                    Padding = new Thickness(6, 2, 6, 2),
+                    Margin = new Thickness(8, 0, 0, 0),
+                    Cursor = Cursors.Hand
+                };
+                copyBtn.Child = new TextBlock { Text = "Copy", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(58, 228, 204)) };
+                copyBtn.MouseLeftButtonUp += (s, e) =>
+                {
+                    try { Clipboard.SetText(value.Split(' ')[0]); } catch { }
+                };
+                valStack.Children.Add(copyBtn);
+            }
+
+            DockPanel.SetDock(valStack, Dock.Right);
+            dock.Children.Add(valStack);
+            parent.Children.Add(dock);
+        }
+
+        private void PopulatePeersListUi(StackPanel parent, Color textCol, Color mutedCol, Color accent)
+        {
+            parent.Children.Clear();
+            if (_peers.Count == 0)
+            {
+                parent.Children.Add(new TextBlock
+                {
+                    Text = "No external devices found on " + _localIp.Substring(0, Math.Max(0, _localIp.LastIndexOf('.') + 1)) + "*",
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(mutedCol),
+                    FontStyle = FontStyles.Italic,
+                    Margin = new Thickness(0, 2, 0, 4)
+                });
+                return;
+            }
+
+            foreach (var kvp in _peers)
+            {
+                var p = kvp.Value;
+                var pCard = new Border
+                {
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                var pDock = new DockPanel();
+
+                string glyph = p.Name.Contains("PC") || p.Name.Contains("Windows") ? "[PC] " : "[Phone] ";
+                pDock.Children.Add(new TextBlock
+                {
+                    Text = glyph + p.Name,
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new SolidColorBrush(textCol),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+
+                var rightStack = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                rightStack.Children.Add(new TextBlock
+                {
+                    Text = p.Ip + ":" + p.Port,
+                    FontSize = 11.5,
+                    Foreground = new SolidColorBrush(accent),
+                    Margin = new Thickness(0, 0, 8, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                rightStack.Children.Add(new TextBlock
+                {
+                    Text = "\u25cf Connected",
+                    FontSize = 10.5,
+                    Foreground = new SolidColorBrush(Color.FromRgb(34, 197, 94)),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                DockPanel.SetDock(rightStack, Dock.Right);
+                pDock.Children.Add(rightStack);
+                pCard.Child = pDock;
+                parent.Children.Add(pCard);
+            }
+        }
+
+        private static void GetAdapterDetails(out string name, out string mask, out string gw, out string mac)
+        {
+            name = "Ethernet / Wi-Fi Adapter";
+            mask = "255.255.255.0";
+            gw = "192.168.1.1";
+            mac = "N/A";
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    var ipProp = ni.GetIPProperties();
+                    foreach (var ua in ipProp.UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
+                        {
+                            name = ni.Name + " (" + ni.Description + ")";
+                            if (ua.IPv4Mask != null) mask = ua.IPv4Mask.ToString();
+                            foreach (var g in ipProp.GatewayAddresses)
+                            {
+                                if (g.Address.AddressFamily == AddressFamily.InterNetwork) { gw = g.Address.ToString(); break; }
+                            }
+                            var rawMac = ni.GetPhysicalAddress().GetAddressBytes();
+                            if (rawMac.Length > 0)
+                            {
+                                mac = string.Join(":", rawMac.Select(b => b.ToString("X2")));
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static string GetSubnetRange(string ip, string mask)
+        {
+            try
+            {
+                var ipParts = ip.Split('.').Select(int.Parse).ToArray();
+                return string.Format("{0}.{1}.{2}.1 - {0}.{1}.{2}.254", ipParts[0], ipParts[1], ipParts[2]);
+            }
+            catch
+            {
+                return "Class C Subnet (254 Hosts)";
+            }
+        }
+
+        private static string GetDriveFreeSpace(string path)
+        {
+            try
+            {
+                string root = Path.GetPathRoot(path);
+                var drive = new DriveInfo(root);
+                double freeGb = drive.AvailableFreeSpace / (1024.0 * 1024.0 * 1024.0);
+                double totalGb = drive.TotalSize / (1024.0 * 1024.0 * 1024.0);
+                return string.Format("{0} ({1:F1} GB Free of {2:F0} GB)", root, freeGb, totalGb);
+            }
+            catch
+            {
+                return "Local Storage Partition";
+            }
+        }
+
+        private string GenerateDiagnosticReport()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("=================================================================");
+            sb.AppendLine("  BeamDrop Continuity - Network Diagnostic & Topology Report");
+            sb.AppendLine("  Generated: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            sb.AppendLine("=================================================================");
+            sb.AppendLine("Device Name:       " + _deviceName);
+            sb.AppendLine("Device ID:         " + _deviceId);
+            sb.AppendLine("Local IPv4:        " + _localIp);
+            sb.AppendLine("TCP Transfer Port: " + _tcpPort + " (Active)");
+            sb.AppendLine("UDP Beacon Port:   " + _udpPort + " (Active)");
+            sb.AppendLine("Discovered Peers:  " + _peers.Count);
+            foreach (var kvp in _peers)
+            {
+                sb.AppendLine("  * Peer: " + kvp.Value.Name + " @ " + kvp.Value.Ip + ":" + kvp.Value.Port);
+            }
+            sb.AppendLine("Download Folder:   " + _downloadDir);
+            sb.AppendLine("Storage Status:    " + GetDriveFreeSpace(_downloadDir));
+            sb.AppendLine("=================================================================");
+            return sb.ToString();
         }
     }
 
@@ -824,10 +1610,26 @@ namespace BeamDropWindows
         private readonly ConcurrentDictionary<string, PeerNode> _peers = new ConcurrentDictionary<string, PeerNode>();
         private readonly List<string> _stagedFiles = new List<string>();
         private readonly List<TransferLogEntry> _history = new List<TransferLogEntry>();
+        private Grid _historyOverlayHost;
+        private Border _historyScrim;
+        private Border _historyDrawer;
+        private TranslateTransform _historyDrawerTranslate;
+        private StackPanel _historyCardsStack;
+        private TextBlock _historyCountText;
+        private Border _historyEmptyContainer;
+        private bool _isHistoryOpen = false;
+        private Border _navHistoryBtn;
         private readonly List<Canvas> _sendButtonAuraCanvases = new List<Canvas>();
 
         private CancellationTokenSource _cts = new CancellationTokenSource();
         private CancellationTokenSource _activeTransferCts;
+        private TcpClient _activeIncomingTcpClient;
+        private TcpClient _activeOutgoingTcpClient;
+        private string _activeTransferPeerIp;
+        private string _activeTransferPeerName;
+        private volatile bool _isTransferCancelled = false;
+        private readonly List<string> _currentReceivingTempFiles = new List<string>();
+        private readonly object _transferLock = new object();
         private DispatcherTimer _peerPruneTimer;
         private System.Windows.Forms.NotifyIcon _trayIcon;
 
@@ -843,7 +1645,10 @@ namespace BeamDropWindows
         private StackPanel _sideStack;
         private Grid _contentHost;
         private TextBlock _brandText;
+        private TextBlock _subBrandText;
         private TextBlock _authorInfoText;
+        private Border _donateSidebarBtn;
+        private TextBlock _donateSidebarText;
 
         private Grid _receiveView;
         private ScrollViewer _sendView;
@@ -879,6 +1684,7 @@ namespace BeamDropWindows
         private TextBlock _transferMetricsText;
         private TextBlock _transferPercentBadge;
         private Border _transferProgressFill;
+        private TranslateTransform _glassSheenTransform;
 
         // Non-blocking Desktop Completion Toast Card
         private Border _completionToastCard;
@@ -894,30 +1700,35 @@ namespace BeamDropWindows
         private double _transferProgress = 0.0;
         private double _transferSpeedMbps = 0.0;
         private double _lastPeerDiscoveredTime = -10.0;
+        private double _lastPairIgniteSec = -10.0;
         private readonly SharedAuraPathState _auraPathState = new SharedAuraPathState();
+        private readonly AnimationLabConfig _labConfig = new AnimationLabConfig();
+        private DesktopPortalOverlayWindow _desktopPortalOverlay;
+        private PortalTelemetrySideChannel _telemetryChannel;
+        private AnimationLabWindow _labWindow;
 
-        // Colors matching LocalSend & BeamDrop Fluid Aurora palette
-        private static readonly Color BgDark = Color.FromRgb(11, 21, 18);        // #0B1512
-        private static readonly Color SidebarBgDark = Color.FromRgb(8, 16, 14);  // #08100E
-        private static readonly Color CardSurfaceDark = Color.FromRgb(28, 49, 44);   // #1C312C
-        private static readonly Color CardBorderDark = Color.FromRgb(42, 71, 64);    // #2A4740
-        private static readonly Color TextPrimaryDark = Color.FromRgb(236, 253, 245);
-        private static readonly Color TextSecondaryDark = Color.FromRgb(148, 179, 170);
+        // Unified Apple Liquid Glass (iOS 26 / macOS Tahoe) Neutral Palette
+        private static readonly Color BgDark = Color.FromRgb(10, 13, 18);           // #0A0D12
+        private static readonly Color SidebarBgDark = Color.FromRgb(14, 18, 25);    // #0E1219
+        private static readonly Color CardSurfaceDark = Color.FromRgb(23, 29, 40);  // #171D28
+        private static readonly Color CardBorderDark = Color.FromRgb(46, 54, 70);   // #2E3646
+        private static readonly Color TextPrimaryDark = Color.FromRgb(248, 250, 252);
+        private static readonly Color TextSecondaryDark = Color.FromRgb(148, 163, 184);
 
-        // Light Theme Palette
-        private static readonly Color BgLight = Color.FromRgb(245, 249, 247);      // #F5F9F7
-        private static readonly Color SidebarBgLight = Color.FromRgb(232, 241, 237); // #E8F1ED
-        private static readonly Color CardSurfaceLight = Colors.White;               // #FFFFFF
-        private static readonly Color CardBorderLight = Color.FromRgb(208, 227, 220);// #D0E3DC
-        private static readonly Color TextPrimaryLight = Color.FromRgb(15, 41, 34);  // #0F2922
-        private static readonly Color TextSecondaryLight = Color.FromRgb(77, 119, 108);
+        // Light Liquid Glass Palette
+        private static readonly Color BgLight = Color.FromRgb(242, 245, 249);       // #F2F5F9
+        private static readonly Color SidebarBgLight = Color.FromRgb(232, 237, 244);// #E8EDF4
+        private static readonly Color CardSurfaceLight = Colors.White;                // #FFFFFF
+        private static readonly Color CardBorderLight = Color.FromRgb(203, 213, 225);// #CBD5E1
+        private static readonly Color TextPrimaryLight = Color.FromRgb(15, 23, 42);  // #0F172A
+        private static readonly Color TextSecondaryLight = Color.FromRgb(71, 85, 105);
 
-        // Universal Accents
-        private static readonly Color MintAccent = Color.FromRgb(94, 212, 187);  // #5ED4BB
-        private static readonly Color ElectricCyan = Color.FromRgb(0, 245, 212); // #00F5D4
-        private static readonly Color CyanGlow = Color.FromRgb(56, 189, 248);    // #38BDF8
-        private static readonly Color RadiantPurple = Color.FromRgb(157, 78, 221);// #9D4EDD
-        private static readonly Color SolarAmber = Color.FromRgb(255, 183, 3);   // #FFB703
+        // Universal Restrained System Blue & Crystal Specular Accents
+        private static readonly Color MintAccent = Color.FromRgb(10, 132, 255);     // #0A84FF Apple System Blue
+        private static readonly Color ElectricCyan = Color.FromRgb(10, 132, 255);   // #0A84FF Apple System Blue
+        private static readonly Color CyanGlow = Color.FromRgb(100, 210, 255);      // #64D2FF Crystal Ice Specular
+        private static readonly Color RadiantPurple = Color.FromRgb(90, 200, 250);  // #5AC8FA Sky Specular
+        private static readonly Color SolarAmber = Color.FromRgb(229, 240, 255);    // #E5F0FF Crystal Highlight
 
         // Dynamic Active Theme Colors
         private Color _currentBg;
@@ -927,6 +1738,7 @@ namespace BeamDropWindows
         private Color _currentTextPrimary;
         private Color _currentTextSecondary;
         private Color _currentMintAccent;
+        private Color _currentSecondaryAccent;
 
         // Dynamic Theme Color Accessors
         private Color CardSurface { get { return _currentCardSurface; } }
@@ -936,27 +1748,57 @@ namespace BeamDropWindows
 
         private void SetThemeColors(bool dark)
         {
-            _isDarkMode = dark;
-            if (dark)
+            SetThemeColors(dark ? "Dark" : "System", _settings != null ? _settings.ColorTheme : "LocalSend");
+        }
+
+        private void SetThemeColors(string themeMode, string colorTheme)
+        {
+            themeMode = string.IsNullOrEmpty(themeMode) ? "Dark" : themeMode;
+            string modeLower = themeMode.ToLowerInvariant();
+            bool isSystem = modeLower == "system";
+            bool isLight = modeLower == "light";
+
+            if (isSystem)
             {
-                _currentBg = BgDark;
-                _currentSidebarBg = SidebarBgDark;
-                _currentCardSurface = CardSurfaceDark;
-                _currentCardBorder = CardBorderDark;
-                _currentTextPrimary = TextPrimaryDark;
-                _currentTextSecondary = TextSecondaryDark;
-                _currentMintAccent = MintAccent;
+                bool isSysDark = true;
+                try
+                {
+                    using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    {
+                        if (key != null)
+                        {
+                            object val = key.GetValue("AppsUseLightTheme");
+                            if (val is int && (int)val == 1) isSysDark = false;
+                        }
+                    }
+                }
+                catch { }
+                isLight = !isSysDark;
             }
-            else
+
+            if (isLight)
             {
+                _currentMintAccent = Color.FromRgb(0, 122, 255);      // #007AFF
+                _currentSecondaryAccent = Color.FromRgb(90, 200, 250);// #5AC8FA
+                _isDarkMode = false;
                 _currentBg = BgLight;
                 _currentSidebarBg = SidebarBgLight;
                 _currentCardSurface = CardSurfaceLight;
                 _currentCardBorder = CardBorderLight;
                 _currentTextPrimary = TextPrimaryLight;
                 _currentTextSecondary = TextSecondaryLight;
-                _currentMintAccent = Color.FromRgb(13, 148, 136); // #0D9488 high contrast on light
+                return;
             }
+
+            _currentMintAccent = Color.FromRgb(10, 132, 255);         // #0A84FF
+            _currentSecondaryAccent = Color.FromRgb(100, 210, 255);   // #64D2FF
+            _isDarkMode = true;
+            _currentBg = BgDark;
+            _currentSidebarBg = SidebarBgDark;
+            _currentCardSurface = Color.FromArgb(215, 23, 29, 40);
+            _currentCardBorder = Color.FromArgb(55, 255, 255, 255);
+            _currentTextPrimary = TextPrimaryDark;
+            _currentTextSecondary = TextSecondaryDark;
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -965,7 +1807,7 @@ namespace BeamDropWindows
             ApplyTitleBarTheme(_isDarkMode);
         }
 
-        public static void ApplyHwndTitleBar(IntPtr hwnd, bool dark)
+        public static void ApplyHwndTitleBar(IntPtr hwnd, bool dark, Color? bg = null)
         {
             try
             {
@@ -976,11 +1818,11 @@ namespace BeamDropWindows
                     DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, ref useDark, sizeof(int));
                 }
 
-                // Windows 11 custom caption color (0x00BBGGRR format)
-                int captionColor = dark ? 0x0012150B : 0x00F7F9F5;
+                Color c = bg ?? (dark ? Color.FromRgb(11, 21, 18) : Color.FromRgb(245, 249, 247));
+                int captionColor = (c.B << 16) | (c.G << 8) | c.R;
                 DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
 
-                int textColor = dark ? 0x00F5FDEC : 0x0022290F;
+                int textColor = dark ? 0x00F8FAFC : 0x000F172A;
                 DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, ref textColor, sizeof(int));
             }
             catch { }
@@ -989,34 +1831,59 @@ namespace BeamDropWindows
         private void ApplyTitleBarTheme(bool dark)
         {
             var helper = new WindowInteropHelper(this);
-            ApplyHwndTitleBar(helper.Handle, dark);
+            ApplyHwndTitleBar(helper.Handle, dark, _currentBg);
         }
 
         private void ApplyTheme(bool dark)
         {
-            SetThemeColors(dark);
-            _settings.IsDarkMode = dark;
+            ApplyThemePalette(dark ? "Dark" : "System", _settings != null ? _settings.ColorTheme : "LocalSend");
+        }
+
+        private void ApplyThemePalette(string themeMode, string colorTheme)
+        {
+            SetThemeColors(themeMode, colorTheme);
+            _settings.ThemeMode = themeMode;
+            _settings.ColorTheme = colorTheme;
+            _settings.IsDarkMode = _isDarkMode;
             _settings.Save();
 
             Background = new SolidColorBrush(_currentBg);
             Foreground = new SolidColorBrush(_currentTextPrimary);
 
+            UpdateSidebarTheme();
+            ApplyTitleBarTheme(_isDarkMode);
+            RebuildViews();
+        }
+
+        private void UpdateSidebarTheme()
+        {
             if (_sidebar != null)
             {
                 _sidebar.Background = new SolidColorBrush(_currentSidebarBg);
-                _sidebar.BorderBrush = new SolidColorBrush(Color.FromArgb(40, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+                _sidebar.BorderBrush = new SolidColorBrush(_currentCardBorder);
             }
             if (_brandText != null)
             {
                 _brandText.Foreground = new SolidColorBrush(_currentTextPrimary);
             }
+            if (_subBrandText != null)
+            {
+                _subBrandText.Foreground = new SolidColorBrush(_currentMintAccent);
+            }
             if (_authorInfoText != null)
             {
                 _authorInfoText.Foreground = new SolidColorBrush(_currentTextSecondary);
             }
-
-            ApplyTitleBarTheme(dark);
-            RebuildViews();
+            if (_donateSidebarBtn != null)
+            {
+                _donateSidebarBtn.Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)28 : (byte)22, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+                _donateSidebarBtn.BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)75 : (byte)85, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+            }
+            if (_donateSidebarText != null)
+            {
+                _donateSidebarText.Foreground = new SolidColorBrush(_currentTextPrimary);
+            }
+            UpdateNavButtonsState();
         }
 
         private void RebuildViews()
@@ -1035,6 +1902,16 @@ namespace BeamDropWindows
             _contentHost.Children.Add(_discreetTransferLayer);
             _contentHost.Children.Add(_completionToastCard);
 
+            if (_rootGrid != null)
+            {
+                if (_historyOverlayHost != null && _rootGrid.Children.Contains(_historyOverlayHost))
+                {
+                    _rootGrid.Children.Remove(_historyOverlayHost);
+                }
+                _isHistoryOpen = false;
+                BuildHistoryDrawer();
+            }
+
             SwitchTab(_currentTab);
             RefreshPeersListUi();
         }
@@ -1051,7 +1928,15 @@ namespace BeamDropWindows
                 }
                 else
                 {
-                    _trayIcon.Icon = System.Drawing.SystemIcons.Application;
+                    try
+                    {
+                        string exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+                        _trayIcon.Icon = System.Drawing.Icon.ExtractAssociatedIcon(exePath) ?? System.Drawing.SystemIcons.Application;
+                    }
+                    catch
+                    {
+                        _trayIcon.Icon = System.Drawing.SystemIcons.Application;
+                    }
                 }
                 _trayIcon.Text = "BeamDrop Continuity (Sajjad Hossain Mridul)";
                 _trayIcon.Visible = _settings.MinimizeToTray;
@@ -1066,10 +1951,102 @@ namespace BeamDropWindows
                 menu.MenuItems.Add("Open BeamDrop", (s, e) => { Show(); WindowState = WindowState.Normal; Activate(); });
                 menu.MenuItems.Add("Open Downloads Folder", (s, e) => { if (Directory.Exists(_downloadDir)) Process.Start("explorer.exe", _downloadDir); });
                 menu.MenuItems.Add("-");
-                menu.MenuItems.Add("Exit BeamDrop", (s, e) => { if (_trayIcon != null) _trayIcon.Visible = false; Application.Current.Shutdown(); });
+                menu.MenuItems.Add("Exit BeamDrop", (s, e) => { CloseDesktopPortalOverlay(); if (_trayIcon != null) _trayIcon.Visible = false; Application.Current.Shutdown(); });
                 _trayIcon.ContextMenu = menu;
             }
             catch { }
+        }
+
+        private DesktopPortalOverlayWindow EnsureDesktopPortalOverlay()
+        {
+            if (_desktopPortalOverlay == null)
+            {
+                _desktopPortalOverlay = new DesktopPortalOverlayWindow(
+                    () => _labConfig,
+                    () =>
+                    {
+                        try
+                        {
+                            return new Point(Left + ActualWidth * 0.5, Top + ActualHeight * 0.5);
+                        }
+                        catch
+                        {
+                            return new Point(SystemParameters.PrimaryScreenWidth * 0.5, SystemParameters.PrimaryScreenHeight * 0.5);
+                        }
+                    });
+            }
+            return _desktopPortalOverlay;
+        }
+
+        private void OpenAnimationLabWindow()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    var overlay = EnsureDesktopPortalOverlay();
+                    if (_labWindow == null || !_labWindow.IsLoaded)
+                    {
+                        _labWindow = new AnimationLabWindow(_labConfig, overlay)
+                        {
+                            Owner = this
+                        };
+                        _labWindow.Closed += (s, e) => _labWindow = null;
+                        _labWindow.Show();
+                    }
+                    else
+                    {
+                        _labWindow.Activate();
+                    }
+                }
+                catch { }
+            }));
+        }
+
+        private void CloseDesktopPortalOverlay()
+        {
+            try
+            {
+                if (_labWindow != null)
+                {
+                    _labWindow.Close();
+                    _labWindow = null;
+                }
+            }
+            catch { }
+            try
+            {
+                if (_telemetryChannel != null)
+                {
+                    _telemetryChannel.Dispose();
+                    _telemetryChannel = null;
+                }
+            }
+            catch { }
+            try
+            {
+                if (_desktopPortalOverlay != null)
+                {
+                    _desktopPortalOverlay.Close();
+                    _desktopPortalOverlay = null;
+                }
+            }
+            catch { }
+        }
+
+        private void TriggerLocalPairIgnite(string peerName)
+        {
+            double now = _animClock.Elapsed.TotalSeconds;
+            if ((now - _lastPairIgniteSec) < 3.0) return;
+            _lastPairIgniteSec = now;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    EnsureDesktopPortalOverlay().TriggerPairWave(_labConfig.EdgeSide, 0.5, 25);
+                }
+                catch { }
+            }));
         }
 
         protected override void OnStateChanged(EventArgs e)
@@ -1088,6 +2065,7 @@ namespace BeamDropWindows
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
+            CloseDesktopPortalOverlay();
             if (_trayIcon != null)
             {
                 _trayIcon.Visible = false;
@@ -1119,6 +2097,94 @@ namespace BeamDropWindows
             catch { }
         }
 
+        private void CancelActiveTransfer(bool initiatedLocally = true)
+        {
+            string peerIp = null;
+            TcpClient inClient = null;
+            TcpClient outClient = null;
+
+            lock (_transferLock)
+            {
+                _isTransferCancelled = true;
+                peerIp = _activeTransferPeerIp;
+                inClient = _activeIncomingTcpClient;
+                outClient = _activeOutgoingTcpClient;
+
+                try
+                {
+                    if (_activeTransferCts != null && !_activeTransferCts.IsCancellationRequested)
+                    {
+                        _activeTransferCts.Cancel();
+                    }
+                }
+                catch { }
+
+                try { if (inClient != null) inClient.Close(); } catch { }
+                try { if (outClient != null) outClient.Close(); } catch { }
+            }
+
+            if (initiatedLocally && !string.IsNullOrEmpty(peerIp))
+            {
+                BroadcastAuraPathSync(peerIp, "CANCELLED");
+                SendTcpCancelSignalToPeer(peerIp, TCP_PORT, _deviceName);
+            }
+
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _isTransferring = false;
+                _auraPathState.IsActive = false;
+                HideTransferOverlay();
+            }));
+
+            CleanupPartialReceivingFiles();
+        }
+
+        private void CleanupPartialReceivingFiles()
+        {
+            lock (_transferLock)
+            {
+                foreach (var path in _currentReceivingTempFiles)
+                {
+                    try
+                    {
+                        if (File.Exists(path))
+                        {
+                            File.Delete(path);
+                        }
+                    }
+                    catch { }
+                }
+                _currentReceivingTempFiles.Clear();
+            }
+        }
+
+        private void SendTcpCancelSignalToPeer(string ip, int port, string deviceName)
+        {
+            if (string.IsNullOrEmpty(ip)) return;
+            Task.Run(async () =>
+            {
+                try
+                {
+                    using (var client = new TcpClient())
+                    {
+                        client.NoDelay = true;
+                        client.SendTimeout = 2000;
+                        var connectTask = client.ConnectAsync(ip, port);
+                        if (await Task.WhenAny(connectTask, Task.Delay(1500)) == connectTask)
+                        {
+                            using (var stream = client.GetStream())
+                            {
+                                byte[] cancelBytes = Encoding.UTF8.GetBytes(string.Format("BEAMDROP_CANCEL|{0}\n", deviceName));
+                                await stream.WriteAsync(cancelBytes, 0, cancelBytes.Length);
+                                await stream.FlushAsync();
+                            }
+                        }
+                    }
+                }
+                catch { }
+            });
+        }
+
         private void PlayCompletionChime()
         {
             try
@@ -1139,8 +2205,9 @@ namespace BeamDropWindows
             foreach (var kvp in _peers)
             {
                 var peer = kvp.Value;
-                // If peer has not broadcast a beacon or packet in the last 10 seconds, it left Wi-Fi
-                if ((now - peer.LastSeen).TotalSeconds > 10.0)
+                // Keep connected peers active for up to 3 minutes (180s) to absorb Wi-Fi radio sleep/throttling;
+                // active peer exits are immediately evicted via BEAMDROP_BYE packets
+                if ((now - peer.LastSeen).TotalSeconds > 180.0)
                 {
                     staleKeys.Add(kvp.Key);
                 }
@@ -1156,6 +2223,31 @@ namespace BeamDropWindows
                 RefreshPeersListUi();
             }
         }
+
+        private void RemovePeerByIdOrIp(string peerId, string peerIp)
+        {
+            try
+            {
+                bool removedAny = false;
+                foreach (var kvp in _peers)
+                {
+                    if ((!string.IsNullOrEmpty(peerId) && (kvp.Value.Id == peerId || kvp.Key == peerId || kvp.Key == "udp_" + peerId || kvp.Key == "peer_" + peerId)) ||
+                        (!string.IsNullOrEmpty(peerIp) && (kvp.Value.Ip == peerIp || kvp.Key.Contains(peerIp))))
+                    {
+                        PeerNode dummy;
+                        if (_peers.TryRemove(kvp.Key, out dummy))
+                        {
+                            removedAny = true;
+                        }
+                    }
+                }
+                if (removedAny)
+                {
+                    Dispatcher.BeginInvoke(new Action(() => RefreshPeersListUi()));
+                }
+            }
+            catch { }
+        }
         public MainWindow()
         {
             _settings = BeamDropSettings.Load();
@@ -1166,7 +2258,7 @@ namespace BeamDropWindows
             _animationsEnabled = _settings.AnimationsEnabled;
             _autoFinishEnabled = _settings.AutoFinishEnabled;
 
-            SetThemeColors(_isDarkMode);
+            SetThemeColors(_settings.ThemeMode, _settings.ColorTheme);
 
             _localIp = ResolveBestLocalIp();
             _deviceId = "win_" + Math.Abs((_deviceName + "_" + _localIp).GetHashCode() % 1000000);
@@ -1178,6 +2270,20 @@ namespace BeamDropWindows
                 if (File.Exists(icoFile))
                 {
                     Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri(icoFile, UriKind.Absolute));
+                }
+                else
+                {
+                    string exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+                    using (var sysIco = System.Drawing.Icon.ExtractAssociatedIcon(exePath))
+                    {
+                        if (sysIco != null)
+                        {
+                            Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
+                                sysIco.Handle,
+                                System.Windows.Int32Rect.Empty,
+                                System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+                        }
+                    }
                 }
             }
             catch {}
@@ -1192,6 +2298,19 @@ namespace BeamDropWindows
             FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI");
             AllowDrop = true;
             Drop += OnWindowFileDrop;
+            KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Escape && _isHistoryOpen)
+                {
+                    CloseHistoryDrawer();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.B && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift))
+                {
+                    OpenAnimationLabWindow();
+                    e.Handled = true;
+                }
+            };
 
             BuildUserInterface();
             SwitchTab(0);
@@ -1216,7 +2335,7 @@ namespace BeamDropWindows
             _sidebar = new Border
             {
                 Background = new SolidColorBrush(_currentSidebarBg),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(40, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                BorderBrush = new SolidColorBrush(_currentCardBorder),
                 BorderThickness = new Thickness(0, 0, 1, 0),
                 Padding = new Thickness(18, 28, 18, 20)
             };
@@ -1262,78 +2381,70 @@ namespace BeamDropWindows
                 ClipToBounds = true
             };
 
-            // 1. Cosmic Gradient Background matching Android ic_launcher_background.xml
+            // 1. Android Brand Gradient Squircle Background
+            var bgGrad = new LinearGradientBrush(
+                Color.FromRgb(58, 228, 204),
+                Color.FromRgb(172, 92, 246),
+                new Point(0, 0),
+                new Point(1, 1)
+            );
+            bgGrad.GradientStops.Add(new GradientStop(Color.FromRgb(58, 228, 204), 0.0));
+            bgGrad.GradientStops.Add(new GradientStop(Color.FromRgb(68, 180, 248), 0.33));
+            bgGrad.GradientStops.Add(new GradientStop(Color.FromRgb(126, 142, 248), 0.68));
+            bgGrad.GradientStops.Add(new GradientStop(Color.FromRgb(172, 92, 246), 1.0));
+
             var bgRect = new System.Windows.Shapes.Rectangle
             {
                 Width = 108,
                 Height = 108,
-                RadiusX = 22,
-                RadiusY = 22,
-                Fill = new LinearGradientBrush(
-                    Color.FromRgb(11, 14, 20),
-                    Color.FromRgb(26, 34, 56),
-                    new Point(0, 0),
-                    new Point(1, 1)
-                )
+                RadiusX = 30,
+                RadiusY = 30,
+                Fill = bgGrad
             };
             logoCanvas.Children.Add(bgRect);
 
-            // 2. Ripple Origin Arc 1 (#7B2CBF)
-            var arc1 = new SystemPath
+            // 2. 3-Node Connected Share Glyph matching Android
+            var shareBars = new SystemPath
             {
-                Data = Geometry.Parse("M38,32 C43,26 65,26 70,32"),
-                Stroke = new SolidColorBrush(Color.FromRgb(123, 44, 191)),
-                StrokeThickness = 3.5,
+                Data = Geometry.Parse("M70,35 L38,54 L70,73"),
+                Stroke = new SolidColorBrush(Color.FromRgb(11, 18, 30)),
+                StrokeThickness = 7.0,
+                StrokeLineJoin = PenLineJoin.Round,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round
             };
-            logoCanvas.Children.Add(arc1);
+            logoCanvas.Children.Add(shareBars);
 
-            // 3. Ripple Origin Arc 2 (#9D4EDD)
-            var arc2 = new SystemPath
+            var glyphColor = new SolidColorBrush(Color.FromRgb(11, 18, 30));
+            var leftNode = new System.Windows.Shapes.Ellipse
             {
-                Data = Geometry.Parse("M32,38 C40,29 68,29 76,38"),
-                Stroke = new SolidColorBrush(Color.FromRgb(157, 78, 221)),
-                StrokeThickness = 3.5,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round
+                Width = 21,
+                Height = 21,
+                Fill = glyphColor
             };
-            logoCanvas.Children.Add(arc2);
+            Canvas.SetLeft(leftNode, 38 - 10.5);
+            Canvas.SetTop(leftNode, 54 - 10.5);
+            logoCanvas.Children.Add(leftNode);
 
-            // 4. Primary Ripple Arc 3 (#00F5D4)
-            var arc3 = new SystemPath
+            var trNode = new System.Windows.Shapes.Ellipse
             {
-                Data = Geometry.Parse("M26,45 C38,33 70,33 82,45"),
-                Stroke = new SolidColorBrush(Color.FromRgb(0, 245, 212)),
-                StrokeThickness = 4.0,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round
+                Width = 21,
+                Height = 21,
+                Fill = glyphColor
             };
-            logoCanvas.Children.Add(arc3);
+            Canvas.SetLeft(trNode, 70 - 10.5);
+            Canvas.SetTop(trNode, 35 - 10.5);
+            logoCanvas.Children.Add(trNode);
 
-            // 5. Central Beam Beacon Drop (Linear gradient #00F5D4 -> #00BBF9 -> #7B2CBF)
-            var dropGrad = new LinearGradientBrush(
-                Color.FromRgb(0, 245, 212),
-                Color.FromRgb(123, 44, 191),
-                new Point(0.5, 0.0),
-                new Point(0.5, 1.0)
-            );
-            dropGrad.GradientStops.Add(new GradientStop(Color.FromRgb(0, 187, 249), 0.55));
-
-            var beaconDrop = new SystemPath
+            var brNode = new System.Windows.Shapes.Ellipse
             {
-                Data = Geometry.Parse("M54,44 C46,55 42,62 42,70 C42,76.6 47.4,82 54,82 C60.6,82 66,76.6 66,70 C66,62 62,55 54,44 Z"),
-                Fill = dropGrad
+                Width = 21,
+                Height = 21,
+                Fill = glyphColor
             };
-            logoCanvas.Children.Add(beaconDrop);
-
-            // 6. Center Energy Core Spark (White)
-            var coreSpark = new SystemPath
-            {
-                Data = Geometry.Parse("M54,62 C51.8,62 50,63.8 50,66 C50,69.5 54,74 54,74 C54,74 58,69.5 58,66 C58,63.8 56.2,62 54,62 Z"),
-                Fill = Brushes.White
-            };
-            logoCanvas.Children.Add(coreSpark);
+            Canvas.SetLeft(brNode, 70 - 10.5);
+            Canvas.SetTop(brNode, 73 - 10.5);
+            logoCanvas.Children.Add(brNode);
 
             viewbox.Child = logoCanvas;
             logoBadge.Child = viewbox;
@@ -1352,26 +2463,29 @@ namespace BeamDropWindows
                 FontWeight = FontWeights.Bold,
                 Foreground = new SolidColorBrush(_currentTextPrimary)
             };
-            var subText = new TextBlock
+            _subBrandText = new TextBlock
             {
                 Text = "Continuity",
                 FontSize = 10.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(ElectricCyan)
+                Foreground = new SolidColorBrush(_currentMintAccent)
             };
             titleCol.Children.Add(_brandText);
-            titleCol.Children.Add(subText);
+            titleCol.Children.Add(_subBrandText);
             brandHeader.Children.Add(titleCol);
 
             _sideStack.Children.Add(brandHeader);
 
-            _navReceiveBtn = CreateNavButton("Receive", "📡", 0);
-            _navSendBtn = CreateNavButton("Send", "➤", 1);
-            _navSettingsBtn = CreateNavButton("Settings", "⚙", 2);
+            _navReceiveBtn = CreateNavButton("Receive", "\U0001f4e1", 0);
+            _navSendBtn = CreateNavButton("Send", "\u27a4", 1);
+            _navSettingsBtn = CreateNavButton("Settings", "\u2699", 2);
 
             _sideStack.Children.Add(_navReceiveBtn);
             _sideStack.Children.Add(_navSendBtn);
             _sideStack.Children.Add(_navSettingsBtn);
+            _navHistoryBtn = CreateNavButton("History", "\u23f1", -1);
+            _navHistoryBtn.MouseLeftButtonUp += (s, e) => OpenHistoryDrawer();
+            _sideStack.Children.Add(_navHistoryBtn);
 
             _authorInfoText = new TextBlock
             {
@@ -1382,26 +2496,27 @@ namespace BeamDropWindows
             };
             _sideStack.Children.Add(_authorInfoText);
 
-            var donateSidebarBtn = new Border
+            _donateSidebarBtn = new Border
             {
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(35, 0, 245, 212)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 245, 212)),
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)28 : (byte)22, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)75 : (byte)85, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(10, 6, 10, 6),
                 Margin = new Thickness(6, 14, 6, 0),
                 Cursor = Cursors.Hand,
                 HorizontalAlignment = HorizontalAlignment.Left
             };
-            donateSidebarBtn.Child = new TextBlock
+            _donateSidebarText = new TextBlock
             {
-                Text = "❤️ Support & Donate",
+                Text = "\u2764\ufe0f Support & Donate",
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(_currentTextPrimary)
             };
-            donateSidebarBtn.MouseLeftButtonUp += (s, e) => ShowSupportAndDonateDialog();
-            _sideStack.Children.Add(donateSidebarBtn);
+            _donateSidebarBtn.Child = _donateSidebarText;
+            _donateSidebarBtn.MouseLeftButtonUp += (s, e) => ShowSupportAndDonateDialog();
+            _sideStack.Children.Add(_donateSidebarBtn);
 
             _sidebar.Child = _sideStack;
             Grid.SetColumn(_sidebar, 0);
@@ -1424,6 +2539,7 @@ namespace BeamDropWindows
             Grid.SetColumn(_contentHost, 1);
             _rootGrid.Children.Add(_contentHost);
 
+            BuildHistoryDrawer();
             Content = _rootGrid;
         }
 
@@ -1431,7 +2547,9 @@ namespace BeamDropWindows
         {
             var border = new Border
             {
-                CornerRadius = new CornerRadius(20),
+                CornerRadius = new CornerRadius(14),
+                BorderThickness = new Thickness(1),
+                BorderBrush = Brushes.Transparent,
                 Padding = new Thickness(16, 11, 16, 11),
                 Margin = new Thickness(0, 0, 0, 8),
                 Cursor = Cursors.Hand,
@@ -1457,8 +2575,47 @@ namespace BeamDropWindows
             });
 
             border.Child = row;
-            border.MouseLeftButtonUp += (s, e) => SwitchTab(tabIndex);
+            if (tabIndex >= 0)
+            {
+                border.MouseLeftButtonUp += (s, e) => SwitchTab(tabIndex);
+            }
             return border;
+        }
+
+        private void ApplyNavButtonStyle(Border btn, bool isActive)
+        {
+            if (btn == null) return;
+            if (isActive)
+            {
+                btn.Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)42 : (byte)28, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+                btn.BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)85 : (byte)75, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+            }
+            else
+            {
+                btn.Background = Brushes.Transparent;
+                btn.BorderBrush = Brushes.Transparent;
+            }
+
+            var fgBrush = new SolidColorBrush(isActive
+                ? (_isDarkMode ? Colors.White : _currentMintAccent)
+                : _currentTextPrimary);
+            var row = btn.Child as StackPanel;
+            if (row != null)
+            {
+                foreach (UIElement child in row.Children)
+                {
+                    var tb = child as TextBlock;
+                    if (tb != null) tb.Foreground = fgBrush;
+                }
+            }
+        }
+
+        private void UpdateNavButtonsState()
+        {
+            ApplyNavButtonStyle(_navReceiveBtn, _currentTab == 0);
+            ApplyNavButtonStyle(_navSendBtn, _currentTab == 1);
+            ApplyNavButtonStyle(_navSettingsBtn, _currentTab == 2);
+            ApplyNavButtonStyle(_navHistoryBtn, false);
         }
 
         private void SwitchTab(int tabIndex)
@@ -1467,11 +2624,7 @@ namespace BeamDropWindows
             _receiveView.Visibility = tabIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
             _sendView.Visibility = tabIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             _settingsView.Visibility = tabIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
-
-            var activeBrush = new SolidColorBrush(Color.FromRgb(30, 58, 52));
-            _navReceiveBtn.Background = tabIndex == 0 ? activeBrush : Brushes.Transparent;
-            _navSendBtn.Background = tabIndex == 1 ? activeBrush : Brushes.Transparent;
-            _navSettingsBtn.Background = tabIndex == 2 ? activeBrush : Brushes.Transparent;
+            UpdateNavButtonsState();
         }
 
         private Grid BuildReceiveView()
@@ -1487,23 +2640,8 @@ namespace BeamDropWindows
                 Margin = new Thickness(0, 22, 28, 0)
             };
 
-            var historyBtn = CreateIconPill("🕒 History", () =>
-            {
-                if (_history.Count == 0)
-                {
-                    MessageBox.Show(this, "No transfers recorded in this session yet.", "Transfer History", MessageBoxButton.OK, MessageBoxImage.Information);
-                    return;
-                }
-                var lines = _history.Take(12).Select(h => string.Format("[{0}] {1} • {2} ({3:F1} MB/s)", h.Timestamp, h.Direction, h.FileName, h.SpeedMbps));
-                MessageBox.Show(this, string.Join("\n", lines), "Transfer History", MessageBoxButton.OK, MessageBoxImage.Information);
-            });
-            var infoBtn = CreateIconPill("ℹ Network Info", () =>
-            {
-                MessageBox.Show(this,
-                    string.Format("Device Name: {0}\nDevice ID: {1}\nLocal IPv4: {2}\nTCP Port: {3}\nUDP Discovery: {4}\nDiscovered Peers: {5}\nDownload Folder: {6}",
-                        _deviceName, _deviceId, _localIp, TCP_PORT, UDP_PORT, _peers.Count, _downloadDir),
-                    "BeamDrop Network Status", MessageBoxButton.OK, MessageBoxImage.Information);
-            });
+            var historyBtn = CreateIconPill("Receiving History", () => OpenHistoryDrawer());
+            var infoBtn = CreateIconPill("Network Info", () => ShowNetworkInfoDialog());
             topRight.Children.Add(historyBtn);
             topRight.Children.Add(infoBtn);
             grid.Children.Add(topRight);
@@ -1549,74 +2687,6 @@ namespace BeamDropWindows
 
             grid.Children.Add(centerStack);
 
-            // Bottom Quick Save segmented control (Off | Favorites | On)
-            var bottomStack = new StackPanel
-            {
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 0, 38)
-            };
-
-            bottomStack.Children.Add(new TextBlock
-            {
-                Text = "Quick Save",
-                FontSize = 13,
-                Foreground = new SolidColorBrush(TextPrimary),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 0, 0, 10)
-            });
-
-            var segOuter = new Border
-            {
-                CornerRadius = new CornerRadius(18),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(75, 105, 96)),
-                BorderThickness = new Thickness(1),
-                Background = new SolidColorBrush(Color.FromRgb(15, 29, 25))
-            };
-
-            var segGrid = new Grid { Width = 240, Height = 34 };
-            segGrid.ColumnDefinitions.Add(new ColumnDefinition());
-            segGrid.ColumnDefinitions.Add(new ColumnDefinition());
-            segGrid.ColumnDefinitions.Add(new ColumnDefinition());
-
-            string[] modes = { "Off", "Favorites", "On" };
-            for (int i = 0; i < 3; i++)
-            {
-                int idx = i;
-                var segBtn = new Border
-                {
-                    CornerRadius = new CornerRadius(17),
-                    Cursor = Cursors.Hand,
-                    Background = idx == _quickSaveMode ? new SolidColorBrush(Color.FromRgb(42, 75, 67)) : Brushes.Transparent
-                };
-                segBtn.Child = new TextBlock
-                {
-                    Text = modes[i],
-                    FontSize = 12,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = new SolidColorBrush(TextPrimary),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                segBtn.MouseLeftButtonUp += (s, e) =>
-                {
-                    _quickSaveMode = idx;
-                    for (int k = 0; k < 3; k++)
-                    {
-                        _quickSaveButtons[k].Background = k == _quickSaveMode
-                            ? new SolidColorBrush(Color.FromRgb(42, 75, 67))
-                            : Brushes.Transparent;
-                    }
-                };
-                _quickSaveButtons[i] = segBtn;
-                Grid.SetColumn(segBtn, i);
-                segGrid.Children.Add(segBtn);
-            }
-
-            segOuter.Child = segGrid;
-            bottomStack.Children.Add(segOuter);
-            grid.Children.Add(bottomStack);
-
             return grid;
         }
 
@@ -1633,6 +2703,17 @@ namespace BeamDropWindows
                 MaxWidth = 580,
                 HorizontalAlignment = HorizontalAlignment.Center
             };
+
+            // Top Right Action Pills (Receiving History & Network Info)
+            var sendTopRight = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 0, 0, 16)
+            };
+            sendTopRight.Children.Add(CreateIconPill("Receiving History", () => OpenHistoryDrawer()));
+            sendTopRight.Children.Add(CreateIconPill("Network Info", () => ShowNetworkInfoDialog()));
+            container.Children.Add(sendTopRight);
 
             // Selection Header
             container.Children.Add(new TextBlock
@@ -1655,8 +2736,8 @@ namespace BeamDropWindows
             // Staged Files Box (automatically cleared & hidden immediately after transfer completes)
             _stagedSelectionCard = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(20, 38, 34)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(110, 94, 212, 187)),
+                Background = new SolidColorBrush(_currentCardSurface),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)90 : (byte)110, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(16, 12, 16, 12),
@@ -1671,7 +2752,7 @@ namespace BeamDropWindows
                 Text = "Selected (0)",
                 FontSize = 13,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(MintAccent),
+                Foreground = new SolidColorBrush(_currentMintAccent),
                 VerticalAlignment = VerticalAlignment.Center
             };
             DockPanel.SetDock(_stagedSummaryText, Dock.Left);
@@ -1800,9 +2881,25 @@ namespace BeamDropWindows
             // 1. General & Appearance Card
             StackPanel generalRows;
             var generalCard = CreateSettingsSectionCard("Appearance & Display", out generalRows);
-            AddSettingsThemeSelectorRow(generalRows);
+            AddSettingsThemeModeRow(generalRows);
             AddSettingsToggleRow(generalRows, "60fps Fluid Aura Ripple & Particle Stream", _animationsEnabled, val => { _animationsEnabled = val; _settings.AnimationsEnabled = val; _settings.Save(); });
             AddSettingsToggleRow(generalRows, "Discreet Self-Dismissing Progress Indicator", _autoFinishEnabled, val => { _autoFinishEnabled = val; _settings.AutoFinishEnabled = val; _settings.Save(); });
+
+            var labBtn = new Button
+            {
+                Content = "Open Animation Lab & Shader Sandbox (Ctrl+Shift+B)",
+                Margin = new Thickness(0, 8, 0, 2),
+                Padding = new Thickness(14, 9, 14, 9),
+                Background = new SolidColorBrush(Color.FromArgb(40, 10, 132, 255)),
+                Foreground = new SolidColorBrush(_currentMintAccent),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(120, 10, 132, 255)),
+                BorderThickness = new Thickness(1),
+                FontWeight = FontWeights.SemiBold,
+                Cursor = Cursors.Hand
+            };
+            labBtn.Click += (s, e) => OpenAnimationLabWindow();
+            generalRows.Children.Add(labBtn);
+
             stack.Children.Add(generalCard);
 
             // 2. Storage & Downloads Card
@@ -1817,7 +2914,8 @@ namespace BeamDropWindows
             var netCard = CreateSettingsSectionCard("Device & Network Discovery", out netRows);
             AddSettingsDeviceNameRow(netRows, "Device name", _deviceName);
             AddSettingsBadgeRow(netRows, "Local IPv4", _localIp + " (" + "#" + (_localIp.Split('.').LastOrDefault() ?? "100") + ")");
-            AddSettingsBadgeRow(netRows, "Port", TCP_PORT + " (TCP) / " + UDP_PORT + " (UDP)");
+            AddSettingsBadgeRow(netRows, "Port", TCP_PORT + " (TCP) / " + UDP_PORT + " & " + PortalTelemetrySideChannel.TELEMETRY_PORT + " (UDP)");
+            AddSettingsButtonRow(netRows, "Windows Firewall (LAN Portal & Transfer)", "Allow 8988/8989/8991", () => EnsureWindowsFirewallRules(true));
             AddSettingsBadgeRow(netRows, "Device Presence Timeout", "Auto-removes devices after leaving Wi-Fi");
             stack.Children.Add(netCard);
 
@@ -1871,27 +2969,51 @@ namespace BeamDropWindows
             _discreetCapsuleCard = new Border
             {
                 Width = 440,
-                VerticalAlignment = VerticalAlignment.Bottom,
+                VerticalAlignment = VerticalAlignment.Top,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 0, 0, 24),
-                CornerRadius = new CornerRadius(22),
-                Background = new SolidColorBrush(Color.FromArgb(245, 16, 30, 27)),
-                BorderBrush = new LinearGradientBrush(ElectricCyan, RadiantPurple, 0.0),
-                BorderThickness = new Thickness(1.2),
-                Padding = new Thickness(18, 12, 18, 12),
+                Margin = new Thickness(0, 22, 0, 0),
+                CornerRadius = new CornerRadius(20),
+                Background = new LinearGradientBrush(
+                    _isDarkMode ? Color.FromArgb(215, 28, 34, 46) : Color.FromArgb(228, 250, 252, 255),
+                    _isDarkMode ? Color.FromArgb(195, 18, 22, 31) : Color.FromArgb(210, 238, 243, 250),
+                    90.0),
+                BorderBrush = new LinearGradientBrush(
+                    Color.FromArgb(_isDarkMode ? (byte)95 : (byte)220, 255, 255, 255),
+                    Color.FromArgb(_isDarkMode ? (byte)25 : (byte)110, 255, 255, 255),
+                    45.0),
+                BorderThickness = new Thickness(1.0),
                 IsHitTestVisible = true,
-                Effect = new DropShadowEffect { Color = ElectricCyan, BlurRadius = 24, ShadowDepth = 0, Opacity = 0.35 }
+                ClipToBounds = true,
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 22, ShadowDepth = 4, Opacity = _isDarkMode ? 0.34 : 0.14 }
             };
 
-            var stack = new StackPanel();
+            var glassHost = new Grid();
+
+            // Specular highlight sheen that glides across the transparent glass surface
+            _glassSheenTransform = new TranslateTransform(-160, 0);
+            var glassSheen = new Border
+            {
+                Width = 140,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                IsHitTestVisible = false,
+                RenderTransform = _glassSheenTransform,
+                Background = new LinearGradientBrush(
+                    Color.FromArgb(0, 255, 255, 255),
+                    Color.FromArgb(_isDarkMode ? (byte)32 : (byte)90, 255, 255, 255),
+                    0.0)
+            };
+            glassHost.Children.Add(glassSheen);
+
+            var stack = new StackPanel { Margin = new Thickness(18, 12, 18, 12) };
             var topRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
 
-            // Pulsing glowing status dot
+            // Subtle Apple System Blue activity indicator dot (no neon glow)
             _discreetPulseDot = new Ellipse
             {
-                Width = 9,
-                Height = 9,
-                Fill = new SolidColorBrush(ElectricCyan),
+                Width = 8,
+                Height = 8,
+                Fill = new SolidColorBrush(_currentMintAccent),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 10, 0)
             };
@@ -1911,7 +3033,7 @@ namespace BeamDropWindows
                 Text = "0.0 MB/s",
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(MintAccent),
+                Foreground = new SolidColorBrush(_currentTextSecondary),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 8, 0)
             };
@@ -1920,7 +3042,9 @@ namespace BeamDropWindows
             var pctPill = new Border
             {
                 CornerRadius = new CornerRadius(10),
-                Background = new SolidColorBrush(Color.FromArgb(40, 0, 245, 212)),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)28 : (byte)22, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                BorderThickness = new Thickness(0.8),
                 Padding = new Thickness(8, 2, 8, 2),
                 Margin = new Thickness(0, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center
@@ -1929,34 +3053,42 @@ namespace BeamDropWindows
             {
                 Text = "0%",
                 FontSize = 11,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(ElectricCyan)
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(_currentTextPrimary)
             };
             pctPill.Child = _transferPercentBadge;
             rightRow.Children.Add(pctPill);
 
-            var cancelBtn = new Border
+                        var cancelBtn = new Border
             {
                 Width = 24,
                 Height = 24,
                 CornerRadius = new CornerRadius(12),
                 Background = new SolidColorBrush(Color.FromArgb(45, 248, 113, 113)),
                 Cursor = Cursors.Hand,
-                VerticalAlignment = VerticalAlignment.Center
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Cancel Transfer Immediately"
             };
-            cancelBtn.Child = new TextBlock
+            var cancelCanvas = new Canvas
             {
-                Text = "✕",
-                FontSize = 11,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Color.FromRgb(248, 113, 113)),
+                Width = 10,
+                Height = 10,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            var cancelPath = new SystemPath
+            {
+                Data = Geometry.Parse("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5"),
+                Stroke = new SolidColorBrush(Color.FromRgb(248, 113, 113)),
+                StrokeThickness = 1.8,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            };
+            cancelCanvas.Children.Add(cancelPath);
+            cancelBtn.Child = cancelCanvas;
             cancelBtn.MouseLeftButtonUp += (s, e) =>
             {
-                if (_activeTransferCts != null) _activeTransferCts.Cancel();
-                HideTransferOverlay();
+                CancelActiveTransfer(initiatedLocally: true);
             };
             rightRow.Children.Add(cancelBtn);
             topRow.Children.Add(rightRow);
@@ -1984,26 +3116,27 @@ namespace BeamDropWindows
 
             stack.Children.Add(topRow);
 
-            // Sleek 4px Progress Bar
+            // Sleek 4px Liquid Glass Progress Bar
             var track = new Border
             {
-                Height = 5,
-                CornerRadius = new CornerRadius(2.5),
-                Background = new SolidColorBrush(Color.FromRgb(10, 20, 18)),
+                Height = 4,
+                CornerRadius = new CornerRadius(2),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)32 : (byte)28, 148, 163, 184)),
                 ClipToBounds = true
             };
             _transferProgressFill = new Border
             {
-                Height = 5,
-                CornerRadius = new CornerRadius(2.5),
+                Height = 4,
+                CornerRadius = new CornerRadius(2),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Width = 0,
-                Background = new LinearGradientBrush(ElectricCyan, RadiantPurple, 0.0)
+                Background = new LinearGradientBrush(_currentMintAccent, Color.FromRgb(186, 230, 253), 0.0)
             };
             track.Child = _transferProgressFill;
             stack.Children.Add(track);
 
-            _discreetCapsuleCard.Child = stack;
+            glassHost.Children.Add(stack);
+            _discreetCapsuleCard.Child = glassHost;
             layer.Children.Add(_discreetCapsuleCard);
 
             return layer;
@@ -2022,17 +3155,20 @@ namespace BeamDropWindows
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 0, 24, 24),
                 CornerRadius = new CornerRadius(16),
-                Background = new SolidColorBrush(Color.FromArgb(246, 16, 28, 26)),
-                BorderBrush = new LinearGradientBrush(MintAccent, ElectricCyan, 45.0),
-                BorderThickness = new Thickness(1.4),
+                Background = new SolidColorBrush(_isDarkMode ? Color.FromArgb(232, 24, 30, 41) : Color.FromArgb(242, 255, 255, 255)),
+                BorderBrush = new LinearGradientBrush(
+                    Color.FromArgb(_isDarkMode ? (byte)85 : (byte)200, 255, 255, 255),
+                    Color.FromArgb(_isDarkMode ? (byte)22 : (byte)90, 255, 255, 255),
+                    45.0),
+                BorderThickness = new Thickness(1.0),
                 Padding = new Thickness(16, 14, 16, 14),
                 Visibility = Visibility.Collapsed,
                 Effect = new DropShadowEffect
                 {
-                    Color = MintAccent,
-                    BlurRadius = 24,
-                    ShadowDepth = 2,
-                    Opacity = 0.4
+                    Color = Colors.Black,
+                    BlurRadius = 20,
+                    ShadowDepth = 4,
+                    Opacity = _isDarkMode ? 0.32 : 0.14
                 }
             };
 
@@ -2046,7 +3182,7 @@ namespace BeamDropWindows
                 Width = 24,
                 Height = 24,
                 CornerRadius = new CornerRadius(12),
-                Background = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)32 : (byte)20, 128, 128, 128)),
                 Cursor = Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -2055,7 +3191,7 @@ namespace BeamDropWindows
                 Text = "✕",
                 FontSize = 11,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(TextSecondary),
+                Foreground = new SolidColorBrush(_currentTextSecondary),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -2072,7 +3208,7 @@ namespace BeamDropWindows
                 Width = 28,
                 Height = 28,
                 CornerRadius = new CornerRadius(14),
-                Background = new SolidColorBrush(Color.FromArgb(50, 94, 212, 187)),
+                Background = new SolidColorBrush(Color.FromArgb(40, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
                 Margin = new Thickness(0, 0, 10, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -2081,7 +3217,7 @@ namespace BeamDropWindows
                 Text = "✓",
                 FontSize = 14,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(MintAccent),
+                Foreground = new SolidColorBrush(_currentMintAccent),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -2094,13 +3230,13 @@ namespace BeamDropWindows
                 Text = "Transfer Completed!",
                 FontSize = 13,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(TextPrimary)
+                Foreground = new SolidColorBrush(_currentTextPrimary)
             };
             _toastSubText = new TextBlock
             {
                 Text = "Received from HONOR Phone",
                 FontSize = 11,
-                Foreground = new SolidColorBrush(MintAccent),
+                Foreground = new SolidColorBrush(_currentMintAccent),
                 Margin = new Thickness(0, 2, 0, 0)
             };
             textStack.Children.Add(_toastTitleText);
@@ -2112,7 +3248,9 @@ namespace BeamDropWindows
             // File details box
             var fileBox = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(120, 10, 22, 20)),
+                Background = new SolidColorBrush(_isDarkMode ? Color.FromArgb(140, 14, 18, 25) : Color.FromRgb(241, 245, 249)),
+                BorderBrush = new SolidColorBrush(_currentCardBorder),
+                BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(10, 8, 10, 8),
                 Margin = new Thickness(0, 0, 0, 12)
@@ -2122,7 +3260,7 @@ namespace BeamDropWindows
                 Text = "file.mp4 • 45.2 MB",
                 FontSize = 12,
                 FontWeight = FontWeights.Medium,
-                Foreground = new SolidColorBrush(TextPrimary),
+                Foreground = new SolidColorBrush(_currentTextPrimary),
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
             fileBox.Child = _toastFileText;
@@ -2137,7 +3275,7 @@ namespace BeamDropWindows
 
             var openFileBtn = new Border
             {
-                Background = new SolidColorBrush(MintAccent),
+                Background = new SolidColorBrush(_currentMintAccent),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(14, 6, 14, 6),
                 Margin = new Thickness(0, 0, 8, 0),
@@ -2147,8 +3285,8 @@ namespace BeamDropWindows
             {
                 Text = "Open File",
                 FontSize = 11.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42))
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Colors.White)
             };
             openFileBtn.MouseLeftButtonUp += (s, e) =>
             {
@@ -2165,8 +3303,8 @@ namespace BeamDropWindows
 
             var openFolderBtn = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)32 : (byte)20, 128, 128, 128)),
+                BorderBrush = new SolidColorBrush(_currentCardBorder),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(14, 6, 14, 6),
@@ -2177,7 +3315,7 @@ namespace BeamDropWindows
                 Text = "Open Folder",
                 FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(TextPrimary)
+                Foreground = new SolidColorBrush(_currentTextPrimary)
             };
             openFolderBtn.MouseLeftButtonUp += (s, e) =>
             {
@@ -2200,6 +3338,143 @@ namespace BeamDropWindows
 
             card.Child = stack;
             return card;
+        }
+
+        private void ShowReceivedPlainTextWindow(string senderName, string textContent)
+        {
+            try
+            {
+                try { Clipboard.SetText(textContent); } catch { }
+
+                bool hasVisibleOwner = this.IsVisible && this.WindowState != WindowState.Minimized;
+                var win = new Window
+                {
+                    Title = "Plain Text Received - BeamDrop",
+                    Width = 460,
+                    Height = 340,
+                    Owner = hasVisibleOwner ? this : null,
+                    WindowStartupLocation = hasVisibleOwner ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+                    Topmost = true,
+                    Background = new SolidColorBrush(_currentBg),
+                    Foreground = new SolidColorBrush(_currentTextPrimary),
+                    ResizeMode = ResizeMode.NoResize,
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)75 : (byte)160, 255, 255, 255)),
+                    BorderThickness = new Thickness(1.0),
+                    ShowInTaskbar = true
+                };
+
+                var sp = new StackPanel { Margin = new Thickness(22) };
+
+                var headerRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+                var iconBox = new Border
+                {
+                    Width = 36,
+                    Height = 36,
+                    CornerRadius = new CornerRadius(10),
+                    Background = new SolidColorBrush(Color.FromArgb(35, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(90, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                    BorderThickness = new Thickness(1),
+                    Margin = new Thickness(0, 0, 12, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                iconBox.Child = new TextBlock
+                {
+                    Text = "📋",
+                    FontSize = 18,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                DockPanel.SetDock(iconBox, Dock.Left);
+                headerRow.Children.Add(iconBox);
+
+                var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                titleStack.Children.Add(new TextBlock
+                {
+                    Text = "Plain Text Received",
+                    FontSize = 17,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new SolidColorBrush(_currentTextPrimary)
+                });
+                titleStack.Children.Add(new TextBlock
+                {
+                    Text = string.Format("From {0}", senderName),
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(_currentMintAccent),
+                    Margin = new Thickness(0, 2, 0, 0)
+                });
+                headerRow.Children.Add(titleStack);
+                sp.Children.Add(headerRow);
+
+                sp.Children.Add(new TextBlock
+                {
+                    Text = string.Format("Copy the plain text sent by {0}:", senderName),
+                    FontSize = 12.5,
+                    Foreground = new SolidColorBrush(_currentTextSecondary),
+                    Margin = new Thickness(0, 4, 0, 8)
+                });
+
+                var box = new TextBox
+                {
+                    Text = textContent,
+                    Height = 120,
+                    IsReadOnly = true,
+                    AcceptsReturn = true,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Background = new SolidColorBrush(_isDarkMode ? Color.FromRgb(22, 27, 36) : Color.FromRgb(245, 247, 250)),
+                    Foreground = new SolidColorBrush(_currentTextPrimary),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)60 : (byte)45, 255, 255, 255)),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10),
+                    FontSize = 13
+                };
+                sp.Children.Add(box);
+
+                var btnGrid = new Grid { Margin = new Thickness(0, 16, 0, 0) };
+                btnGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+                btnGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                btnGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+
+                var closeBtn = new Button
+                {
+                    Content = "Close",
+                    Height = 36,
+                    Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)32 : (byte)20, 128, 128, 128)),
+                    Foreground = new SolidColorBrush(_currentTextPrimary),
+                    Cursor = Cursors.Hand
+                };
+                closeBtn.Click += (s, e) => win.Close();
+                Grid.SetColumn(closeBtn, 0);
+                btnGrid.Children.Add(closeBtn);
+
+                var copyBtn = new Button
+                {
+                    Content = "📋 Copy Text",
+                    Height = 36,
+                    Background = new SolidColorBrush(_currentMintAccent),
+                    Foreground = new SolidColorBrush(Colors.White),
+                    FontWeight = FontWeights.SemiBold,
+                    Cursor = Cursors.Hand
+                };
+                copyBtn.Click += (s, e) =>
+                {
+                    try
+                    {
+                        Clipboard.SetText(textContent);
+                        copyBtn.Content = "✓ Copied to Clipboard!";
+                    }
+                    catch { }
+                };
+                Grid.SetColumn(copyBtn, 2);
+                btnGrid.Children.Add(copyBtn);
+
+                sp.Children.Add(btnGrid);
+                win.Content = sp;
+                win.Show();
+                win.Activate();
+                win.Focus();
+            }
+            catch { }
         }
 
         private void ShowCompletionToast(string title, string peerName, string fileName, long sizeBytes, string filePath)
@@ -2334,6 +3609,13 @@ namespace BeamDropWindows
                 _discreetPulseDot.Opacity = 0.45 + 0.55 * pulse;
             }
 
+            // Animate diagonal specular highlight sweep across the Liquid Glass capsule
+            if (_glassSheenTransform != null)
+            {
+                double sweepCycle = (t * 0.65) % 1.0;
+                _glassSheenTransform.X = -160.0 + sweepCycle * 760.0;
+            }
+
             _oneTransferCanvas.Children.Clear();
             double w = _oneTransferCanvas.ActualWidth > 100 ? _oneTransferCanvas.ActualWidth : 800;
             double h = _oneTransferCanvas.ActualHeight > 100 ? _oneTransferCanvas.ActualHeight : 600;
@@ -2341,59 +3623,49 @@ namespace BeamDropWindows
             double migProg = Math.Max(0.02, Math.Min(1.0, _auraPathState.IsActive ? _auraPathState.MigrationProgress : _transferProgress));
             string flowDir = string.IsNullOrEmpty(_auraPathState.FlowDirection) ? "TOP" : _auraPathState.FlowDirection.ToUpperInvariant();
 
-            // A. DIRECTIONAL APPLE WWDC25 LIQUID GLASS WAVEFRONT (LEFT, RIGHT, or TOP)
+            // A. SUBTLE TRANSPARENT APPLE LIQUID GLASS LENSING RIPPLES (adapts to Light/Dark so always crisp, never neon)
+            Color glassTint = _isDarkMode ? Colors.White : _currentMintAccent;
             double locateAnchorX = flowDir == "LEFT" ? 0.0 : (flowDir == "RIGHT" ? w : w * 0.5);
             double locateAnchorY = (flowDir == "LEFT" || flowDir == "RIGHT") ? h * 0.46 : 0.0;
-            double locateMaxR = Math.Min(w, h) * 0.46;
-            double normCycle = (t * 0.55) % 1.0;
-            for (int rIdx = 0; rIdx < 3; rIdx++)
+            double locateMaxR = Math.Min(w, h) * 0.34;
+            double normCycle = (t * 0.48) % 1.0;
+            for (int rIdx = 0; rIdx < 2; rIdx++)
             {
-                double rProg = (normCycle + rIdx * 0.33) % 1.0;
-                double rad = locateMaxR * (0.16 + 0.84 * rProg);
-                double fade = (1.0 - rProg) * (1.0 - rProg * 0.4);
-                byte fillA = (byte)(68 * fade);
-                byte rimA = (byte)(215 * fade);
+                double rProg = (normCycle + rIdx * 0.50) % 1.0;
+                double rad = locateMaxR * (0.20 + 0.80 * rProg);
+                double fade = (1.0 - rProg) * (1.0 - rProg * 0.35);
+                byte fillA = (byte)((_isDarkMode ? 18 : 14) * fade);
+                byte rimA = (byte)((_isDarkMode ? 105 : 85) * fade);
                 var locateDisc = new Ellipse
                 {
                     Width = rad * 2,
                     Height = rad * 2,
-                    Fill = new SolidColorBrush(Color.FromArgb(fillA, 0, 245, 212)),
-                    Stroke = new SolidColorBrush(Color.FromArgb(rimA, 255, 255, 255)),
-                    StrokeThickness = 2.2 - rIdx * 0.4
+                    Fill = new SolidColorBrush(Color.FromArgb(fillA, glassTint.R, glassTint.G, glassTint.B)),
+                    Stroke = new LinearGradientBrush(
+                        Color.FromArgb(rimA, glassTint.R, glassTint.G, glassTint.B),
+                        Color.FromArgb((byte)(rimA / 4), glassTint.R, glassTint.G, glassTint.B),
+                        45.0),
+                    StrokeThickness = 1.1
                 };
                 Canvas.SetLeft(locateDisc, locateAnchorX - rad);
                 Canvas.SetTop(locateDisc, locateAnchorY - rad);
                 _oneTransferCanvas.Children.Add(locateDisc);
             }
 
+            // B. CRYSTAL-CLEAR LIQUID GLASS REFRACTION WAVE ALONG ACTIVE EDGE
             if (flowDir == "LEFT" || flowDir == "RIGHT")
             {
-                // Multi-layered Apple Liquid Glass Fluid Wave along vertical edge
                 bool isLeft = (flowDir == "LEFT");
                 double edgeX = isLeft ? 0.0 : w;
                 double dirSign = isLeft ? 1.0 : -1.0;
-                double baseReach = w * (0.14 + 0.12 * migProg);
-                double phase = t * Math.PI * 2.4;
+                double baseReach = w * (0.042 + 0.025 * migProg);
+                double phase = t * Math.PI * 1.8;
 
-                var sideGlowBrush = new LinearGradientBrush(
-                    Color.FromArgb(55, 0, 245, 212),
-                    Color.FromArgb(0, 157, 78, 221),
-                    isLeft ? 0.0 : 180.0);
-                var sideGlowRect = new System.Windows.Shapes.Rectangle
+                for (int layerIdx = 0; layerIdx < 2; layerIdx++)
                 {
-                    Width = baseReach * 1.9,
-                    Height = h,
-                    Fill = sideGlowBrush
-                };
-                Canvas.SetLeft(sideGlowRect, isLeft ? 0 : w - baseReach * 1.9);
-                Canvas.SetTop(sideGlowRect, 0);
-                _oneTransferCanvas.Children.Add(sideGlowRect);
-
-                for (int layerIdx = 0; layerIdx < 3; layerIdx++)
-                {
-                    double layerPhase = phase + layerIdx * 1.15;
-                    double layerScale = 1.0 - layerIdx * 0.22;
-                    double amp = w * 0.022 * (1.0 - layerIdx * 0.18);
+                    double layerPhase = phase + layerIdx * 1.25;
+                    double layerScale = 1.0 - layerIdx * 0.28;
+                    double amp = w * 0.010 * (1.0 - layerIdx * 0.2);
 
                     var fig = new PathFigure { StartPoint = new Point(edgeX, 0), IsClosed = true };
                     int steps = 28;
@@ -2403,8 +3675,8 @@ namespace BeamDropWindows
                         double y = h * frac;
                         double envelope = Math.Sin(frac * Math.PI);
                         double wave = Math.Sin(frac * Math.PI * 2.5 + layerPhase) * amp
-                                    + Math.Cos(frac * Math.PI * 1.5 - layerPhase * 0.7) * (amp * 0.55);
-                        double x = edgeX + dirSign * (baseReach * layerScale * (0.35 + 0.65 * envelope) + wave * envelope);
+                                    + Math.Cos(frac * Math.PI * 1.5 - layerPhase * 0.7) * (amp * 0.45);
+                        double x = edgeX + dirSign * (baseReach * layerScale * (0.30 + 0.70 * envelope) + wave * envelope);
                         fig.Segments.Add(new LineSegment(new Point(x, y), true));
                     }
                     fig.Segments.Add(new LineSegment(new Point(edgeX, h), true));
@@ -2412,52 +3684,34 @@ namespace BeamDropWindows
                     var geo = new PathGeometry();
                     geo.Figures.Add(fig);
 
-                    byte fillAlphaTop = (byte)(56 - layerIdx * 12);
-                    byte fillAlphaMid = (byte)(40 - layerIdx * 8);
-                    var waveFill = new LinearGradientBrush(
-                        Color.FromArgb(fillAlphaTop, 255, 255, 255),
-                        Color.FromArgb(fillAlphaMid, 0, 245, 212),
-                        isLeft ? 0.0 : 180.0);
-
-                    byte rimAlpha = (byte)(185 - layerIdx * 45);
+                    byte fillAlpha = (byte)((_isDarkMode ? 24 : 16) - layerIdx * 6);
+                    byte rimAlpha = (byte)((_isDarkMode ? 95 : 80) - layerIdx * 30);
                     var wavePath = new SystemPath
                     {
                         Data = geo,
-                        Fill = waveFill,
+                        Fill = new LinearGradientBrush(
+                            Color.FromArgb(fillAlpha, glassTint.R, glassTint.G, glassTint.B),
+                            Color.FromArgb(4, glassTint.R, glassTint.G, glassTint.B),
+                            isLeft ? 0.0 : 180.0),
                         Stroke = new LinearGradientBrush(
-                            Color.FromArgb(rimAlpha, 255, 255, 255),
-                            Color.FromArgb((byte)(130 - layerIdx * 30), 157, 78, 221),
+                            Color.FromArgb(0, glassTint.R, glassTint.G, glassTint.B),
+                            Color.FromArgb(rimAlpha, glassTint.R, glassTint.G, glassTint.B),
                             90.0),
-                        StrokeThickness = (2.0 - layerIdx * 0.4)
+                        StrokeThickness = (1.2 - layerIdx * 0.3)
                     };
                     _oneTransferCanvas.Children.Add(wavePath);
                 }
             }
             else
             {
-                // Multi-layered Apple Liquid Glass Fluid Wave along TOP edge
-                double baseDepth = h * (0.08 + 0.08 * migProg);
-                double phase = t * Math.PI * 2.0;
+                double baseDepth = h * (0.036 + 0.022 * migProg);
+                double phase = t * Math.PI * 1.6;
 
-                var topGlowBrush = new LinearGradientBrush(
-                    Color.FromArgb(55, 0, 245, 212),
-                    Color.FromArgb(0, 157, 78, 221),
-                    90.0);
-                var topGlowRect = new System.Windows.Shapes.Rectangle
+                for (int layerIdx = 0; layerIdx < 2; layerIdx++)
                 {
-                    Width = w,
-                    Height = baseDepth * 1.9,
-                    Fill = topGlowBrush
-                };
-                Canvas.SetLeft(topGlowRect, 0);
-                Canvas.SetTop(topGlowRect, 0);
-                _oneTransferCanvas.Children.Add(topGlowRect);
-
-                for (int layerIdx = 0; layerIdx < 3; layerIdx++)
-                {
-                    double layerPhase = phase + layerIdx * 1.15;
-                    double layerScale = 1.0 - layerIdx * 0.22;
-                    double amp = h * 0.018 * (1.0 - layerIdx * 0.18);
+                    double layerPhase = phase + layerIdx * 1.25;
+                    double layerScale = 1.0 - layerIdx * 0.28;
+                    double amp = h * 0.009 * (1.0 - layerIdx * 0.2);
 
                     var fig = new PathFigure { StartPoint = new Point(0, 0), IsClosed = true };
                     int steps = 28;
@@ -2467,8 +3721,8 @@ namespace BeamDropWindows
                         double x = w * frac;
                         double envelope = Math.Sin(frac * Math.PI);
                         double wave = Math.Sin(frac * Math.PI * 2.5 + layerPhase) * amp
-                                    + Math.Cos(frac * Math.PI * 1.5 - layerPhase * 0.7) * (amp * 0.55);
-                        double y = baseDepth * layerScale * (0.35 + 0.65 * envelope) + wave * envelope;
+                                    + Math.Cos(frac * Math.PI * 1.5 - layerPhase * 0.7) * (amp * 0.45);
+                        double y = baseDepth * layerScale * (0.30 + 0.70 * envelope) + wave * envelope;
                         fig.Segments.Add(new LineSegment(new Point(x, Math.Max(2.0, y)), true));
                     }
                     fig.Segments.Add(new LineSegment(new Point(w, 0), true));
@@ -2476,231 +3730,22 @@ namespace BeamDropWindows
                     var geo = new PathGeometry();
                     geo.Figures.Add(fig);
 
-                    byte fillAlphaTop = (byte)(56 - layerIdx * 12);
-                    byte fillAlphaMid = (byte)(40 - layerIdx * 8);
-                    var waveFill = new LinearGradientBrush(
-                        Color.FromArgb(fillAlphaTop, 255, 255, 255),
-                        Color.FromArgb(fillAlphaMid, 0, 245, 212),
-                        90.0);
-
-                    byte rimAlpha = (byte)(185 - layerIdx * 45);
+                    byte fillAlpha = (byte)((_isDarkMode ? 24 : 16) - layerIdx * 6);
+                    byte rimAlpha = (byte)((_isDarkMode ? 95 : 80) - layerIdx * 30);
                     var wavePath = new SystemPath
                     {
                         Data = geo,
-                        Fill = waveFill,
+                        Fill = new LinearGradientBrush(
+                            Color.FromArgb(fillAlpha, glassTint.R, glassTint.G, glassTint.B),
+                            Color.FromArgb(4, glassTint.R, glassTint.G, glassTint.B),
+                            90.0),
                         Stroke = new LinearGradientBrush(
-                            Color.FromArgb(rimAlpha, 255, 255, 255),
-                            Color.FromArgb((byte)(130 - layerIdx * 30), 157, 78, 221),
+                            Color.FromArgb(0, glassTint.R, glassTint.G, glassTint.B),
+                            Color.FromArgb(rimAlpha, glassTint.R, glassTint.G, glassTint.B),
                             0.0),
-                        StrokeThickness = (2.0 - layerIdx * 0.4)
+                        StrokeThickness = (1.2 - layerIdx * 0.3)
                     };
                     _oneTransferCanvas.Children.Add(wavePath);
-                }
-            }
-
-            // B. THE SHARED CROSS-PLATFORM CUBIC BEZIER CONDUIT
-            Point p0 = (_auraPathState.SourceButtonPoint.X > 10 && _auraPathState.SourceButtonPoint.Y > 10)
-                ? _auraPathState.SourceButtonPoint
-                : (_auraPathState.IsOutgoing ? new Point(w * 0.65, h * 0.55) : new Point(locateAnchorX, locateAnchorY));
-
-            Point p3 = (_auraPathState.TargetDevicePoint.X > 10 && _auraPathState.TargetDevicePoint.Y > 10)
-                ? _auraPathState.TargetDevicePoint
-                : (_auraPathState.IsOutgoing ? new Point(locateAnchorX, locateAnchorY) : new Point(w - 180, 110));
-
-            double dy = p3.Y - p0.Y;
-            double swing = Math.Sin(t * 2.8) * (w * 0.08);
-            Point p1 = new Point(Math.Max(30, Math.Min(w - 30, p0.X + (p3.X - p0.X) * 0.28 - 70 + swing * 0.3)), p0.Y + dy * 0.30);
-            Point p2 = new Point(Math.Max(30, Math.Min(w - 30, p0.X + (p3.X - p0.X) * 0.72 + 70 - swing * 0.3)), p0.Y + dy * 0.70);
-
-            // Full Bezier Conduit Glow
-            var fullFig = new PathFigure { StartPoint = p0, IsClosed = false };
-            fullFig.Segments.Add(new BezierSegment(p1, p2, p3, true));
-            var fullGeo = new PathGeometry();
-            fullGeo.Figures.Add(fullFig);
-
-            var outerGlowPath = new SystemPath
-            {
-                Data = fullGeo,
-                Stroke = new LinearGradientBrush(
-                    Color.FromArgb(70, 0, 245, 212),
-                    Color.FromArgb(75, 157, 78, 221),
-                    45.0),
-                StrokeThickness = 22,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round
-            };
-            _oneTransferCanvas.Children.Add(outerGlowPath);
-
-            // Active Illuminated Migration Conduit
-            var activeFig = new PathFigure { StartPoint = p0, IsClosed = false };
-            var polySeg = new PolyLineSegment();
-            int stepsConduit = 44;
-            int maxStep = Math.Max(1, (int)(stepsConduit * migProg));
-            for (int s = 1; s <= maxStep; s++)
-            {
-                double u = Math.Min(migProg, (double)s / stepsConduit);
-                polySeg.Points.Add(EvaluateCubicBezier(p0, p1, p2, p3, u));
-            }
-            activeFig.Segments.Add(polySeg);
-            var activeGeo = new PathGeometry();
-            activeGeo.Figures.Add(activeFig);
-
-            var activeStrokePath = new SystemPath
-            {
-                Data = activeGeo,
-                Stroke = new LinearGradientBrush(ElectricCyan, RadiantPurple, 0.0),
-                StrokeThickness = 6.0,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round
-            };
-            _oneTransferCanvas.Children.Add(activeStrokePath);
-
-            // 24 Luminescent Cometary Micro-Filaments trailing behind payload
-            for (int p = 0; p < 24; p++)
-            {
-                double trailOffset = (p * 0.035);
-                double trailProg = Math.Max(0.0, migProg - trailOffset);
-                if (trailProg > 0.01)
-                {
-                    Point trailPt = EvaluateCubicBezier(p0, p1, p2, p3, trailProg);
-                    double wobble = Math.Sin(t * 8.0 + p) * (14.0 * (1.0 - (double)p / 24.0));
-                    byte trailAlpha = (byte)((1.0 - (double)p / 24.0) * 180);
-                    double pSize = 3.5 + (p % 3) * 1.8;
-
-                    var particle = new Ellipse
-                    {
-                        Width = pSize,
-                        Height = pSize,
-                        Fill = new SolidColorBrush(p % 2 == 0
-                            ? Color.FromArgb(trailAlpha, 0, 245, 212)
-                            : Color.FromArgb(trailAlpha, 157, 78, 221))
-                    };
-                    Canvas.SetLeft(particle, trailPt.X + wobble - pSize * 0.5);
-                    Canvas.SetTop(particle, trailPt.Y + wobble * 0.5 - pSize * 0.5);
-                    _oneTransferCanvas.Children.Add(particle);
-                }
-            }
-
-            // C. THE MIGRATING LIQUID FROSTED GLASS FILE CARD
-            Point payloadPt = EvaluateCubicBezier(p0, p1, p2, p3, migProg);
-            string fileName = !string.IsNullOrEmpty(_auraPathState.FileName)
-                ? _auraPathState.FileName
-                : (!string.IsNullOrEmpty(_transferFileText.Text) ? _transferFileText.Text : "Incoming_File.bin");
-
-            double cardW = 126;
-            double cardH = 76;
-            double cardX = payloadPt.X - cardW * 0.5;
-            double cardY = payloadPt.Y - cardH * 0.5;
-
-            // Outer Glass Halo Glow
-            double haloR = 48 + Math.Sin(t * 7.0) * 6;
-            var cardGlow = new Ellipse
-            {
-                Width = haloR * 2.4,
-                Height = haloR * 2.0,
-                Fill = new RadialGradientBrush(
-                    Color.FromArgb(195, 0, 245, 212),
-                    Color.FromArgb(0, 157, 78, 221))
-            };
-            Canvas.SetLeft(cardGlow, payloadPt.X - haloR * 1.2);
-            Canvas.SetTop(cardGlow, payloadPt.Y - haloR);
-            _oneTransferCanvas.Children.Add(cardGlow);
-
-            // Frosted Glass Card Container
-            var glassCard = new Border
-            {
-                Width = cardW,
-                Height = cardH,
-                CornerRadius = new CornerRadius(14),
-                Background = new SolidColorBrush(Color.FromArgb(220, 18, 32, 28)),
-                BorderBrush = new LinearGradientBrush(
-                    Color.FromArgb(240, 255, 255, 255),
-                    Color.FromArgb(180, 0, 245, 212),
-                    45.0),
-                BorderThickness = new Thickness(1.4),
-                Padding = new Thickness(10, 8, 10, 8),
-                Effect = new DropShadowEffect
-                {
-                    Color = ElectricCyan,
-                    BlurRadius = 24,
-                    ShadowDepth = 3,
-                    Opacity = 0.55
-                }
-            };
-
-            var cardStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var cardHeader = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-
-            cardHeader.Children.Add(new TextBlock
-            {
-                Text = GetFileCategoryEmoji(fileName),
-                FontSize = 18,
-                Margin = new Thickness(0, 0, 6, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            });
-
-            cardHeader.Children.Add(new TextBlock
-            {
-                Text = string.Format("{0:F0}%", migProg * 100.0),
-                FontSize = 11.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(ElectricCyan),
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            cardStack.Children.Add(cardHeader);
-
-            cardStack.Children.Add(new TextBlock
-            {
-                Text = fileName,
-                FontSize = 10.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Colors.White),
-                TextAlignment = TextAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 4, 0, 4)
-            });
-
-            // Mini Glass Progress Bar inside the card
-            var miniTrack = new Border
-            {
-                Height = 3.5,
-                CornerRadius = new CornerRadius(1.75),
-                Background = new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
-                ClipToBounds = true
-            };
-            miniTrack.Child = new Border
-            {
-                Height = 3.5,
-                CornerRadius = new CornerRadius(1.75),
-                Width = Math.Max(4, (cardW - 20) * migProg),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Background = new LinearGradientBrush(ElectricCyan, SolarAmber, 0.0)
-            };
-            cardStack.Children.Add(miniTrack);
-
-            glassCard.Child = cardStack;
-            Canvas.SetLeft(glassCard, cardX);
-            Canvas.SetTop(glassCard, cardY);
-            _oneTransferCanvas.Children.Add(glassCard);
-
-            // D. ARRIVAL SHOCKWAVE AT DESTINATION (progress > 0.85)
-            if (migProg > 0.85)
-            {
-                double arrPhase = (migProg - 0.85) / 0.15;
-                for (int aw = 0; aw < 2; aw++)
-                {
-                    double awRad = 20 + (arrPhase + aw * 0.4) * 55;
-                    byte awAlpha = (byte)((1.0 - Math.Min(1.0, arrPhase)) * 175);
-                    var arrRing = new Ellipse
-                    {
-                        Width = awRad * 2,
-                        Height = awRad * 2,
-                        Stroke = new SolidColorBrush(aw == 0 ? Color.FromArgb(awAlpha, 255, 183, 3) : Color.FromArgb(awAlpha, 0, 245, 212)),
-                        StrokeThickness = 2.0
-                    };
-                    Canvas.SetLeft(arrRing, p3.X - awRad);
-                    Canvas.SetTop(arrRing, p3.Y - awRad);
-                    _oneTransferCanvas.Children.Add(arrRing);
                 }
             }
         }
@@ -2820,9 +3865,13 @@ namespace BeamDropWindows
 
                 foreach (var path in _stagedFiles.Take(5))
                 {
+                    string fname = Path.GetFileName(path);
+                    string displayLabel = fname.StartsWith("__BEAMDROP_PLAIN_TEXT__")
+                        ? "• Plain Text Snippet (Receiver Copy Pop-up)"
+                        : "• " + fname;
                     var itemRow = new TextBlock
                     {
-                        Text = "• " + Path.GetFileName(path),
+                        Text = displayLabel,
                         FontSize = 12,
                         Foreground = new SolidColorBrush(TextPrimary),
                         Margin = new Thickness(0, 2, 0, 2)
@@ -2884,8 +3933,8 @@ namespace BeamDropWindows
                     var peerCard = new Border
                     {
                         Background = new SolidColorBrush(CardSurface),
-                        BorderBrush = new SolidColorBrush(Color.FromArgb(140, 94, 212, 187)),
-                        BorderThickness = new Thickness(1.2),
+                        BorderBrush = new SolidColorBrush(CardBorder),
+                        BorderThickness = new Thickness(1.0),
                         CornerRadius = new CornerRadius(16),
                         Padding = new Thickness(18, 16, 18, 16),
                         Margin = new Thickness(0, 0, 0, 12),
@@ -2951,17 +4000,17 @@ namespace BeamDropWindows
                         Width = 88,
                         Height = 36,
                         CornerRadius = new CornerRadius(12),
-                        Background = new LinearGradientBrush(MintAccent, ElectricCyan, 0.0),
+                        Background = new SolidColorBrush(_currentMintAccent),
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center,
-                        Effect = new DropShadowEffect { Color = ElectricCyan, BlurRadius = 14, ShadowDepth = 0, Opacity = 0.45 }
+                        Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 10, ShadowDepth = 2, Opacity = _isDarkMode ? 0.30 : 0.16 }
                     };
                     sendBtnBorder.Child = new TextBlock
                     {
                         Text = "➤ Send",
                         FontSize = 12.5,
-                        FontWeight = FontWeights.Bold,
-                        Foreground = new SolidColorBrush(BgDark),
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(Colors.White),
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     };
@@ -3011,9 +4060,9 @@ namespace BeamDropWindows
         {
             return new Border
             {
-                CornerRadius = new CornerRadius(5),
-                Background = new SolidColorBrush(Color.FromRgb(17, 34, 30)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(56, 92, 82)),
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)36 : (byte)16, 128, 128, 128)),
+                BorderBrush = new SolidColorBrush(CardBorder),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(8, 2, 8, 2),
                 Margin = new Thickness(0, 0, 6, 0),
@@ -3042,8 +4091,21 @@ namespace BeamDropWindows
 
         private async Task ExecuteSendFilesAsync(PeerNode peer, List<string> files)
         {
-            _activeTransferCts = new CancellationTokenSource();
-            var token = _activeTransferCts.Token;
+            if (_isTransferring)
+            {
+                MessageBox.Show(this, "A transfer is currently in progress. Please wait or cancel the current transfer first.", "Transfer Active", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            CancellationToken token;
+            lock (_transferLock)
+            {
+                _isTransferCancelled = false;
+                _activeTransferPeerIp = peer.Ip;
+                _activeTransferPeerName = peer.Name;
+                _activeTransferCts = new CancellationTokenSource();
+                token = _activeTransferCts.Token;
+            }
 
             long totalBytes = files.Sum(f => new FileInfo(f).Length);
             long sentBytes = 0;
@@ -3059,15 +4121,39 @@ namespace BeamDropWindows
             _auraPathState.SpeedMbps = 0.0;
             _auraPathState.IsOutgoing = true;
             BroadcastAuraPathSync(peer.Ip, "START");
+            string firstSendFileName = Path.GetFileName(files[0]);
+            if (_telemetryChannel != null)
+            {
+                var commitPkt = new PortalTelemetryPacket
+                {
+                    Type = "TRANSFER_COMMIT",
+                    SessionId = sessionId,
+                    TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                    EdgeSide = _labConfig.EdgeSide,
+                    TransferId = sessionId,
+                    TriggerAtMs = PortalTelemetrySideChannel.UnixNowMs() + _telemetryChannel.GetClockOffsetMs(peer.Ip) + 25L,
+                    YNorm = 0.5,
+                    VelocityXNorm = 1.65,
+                    VelocityYNorm = 0.0,
+                    FileName = firstSendFileName,
+                    ItemCount = files.Count
+                };
+                _telemetryChannel.SendUnicast(commitPkt, peer.Ip);
+            }
 
-            ShowTransferOverlay("Beaming to " + peer.Name, Path.GetFileName(files[0]), 0.0, 0.0);
+            ShowTransferOverlay("Beaming to " + peer.Name, firstSendFileName, 0.0, 0.0);
 
+            bool transferSuccessful = false;
             try
             {
                 await Task.Run(async () =>
                 {
                     using (var client = new TcpClient())
                     {
+                        lock (_transferLock)
+                        {
+                            _activeOutgoingTcpClient = client;
+                        }
                         client.NoDelay = true;
                         client.SendBufferSize = 4 * 1024 * 1024;
                         client.ReceiveBufferSize = 4 * 1024 * 1024;
@@ -3082,16 +4168,52 @@ namespace BeamDropWindows
                             byte[] buffer = new byte[chunkSize];
                             for (int i = 0; i < files.Count; i++)
                             {
+                                if (token.IsCancellationRequested || _isTransferCancelled)
+                                {
+                                    throw new OperationCanceledException("Transfer cancelled");
+                                }
+
                                 var fi = new FileInfo(files[i]);
-                                var fileHeader = string.Format("FILE|{0}|{1}|application/octet-stream\n", fi.Name, fi.Length);
+                                bool isPlainText = fi.Name.StartsWith("__BEAMDROP_PLAIN_TEXT__");
+                                string fileHeader;
+                                if (isPlainText && fi.Length <= 500)
+                                {
+                                    fileHeader = string.Format("FILE|__BEAMDROP_PLAIN_TEXT__|{0}|text/plain;beamdrop-raw\n", fi.Length);
+                                }
+                                else
+                                {
+                                    string outName = isPlainText ? string.Format("Pasted_Text_{0}.txt", DateTime.Now.ToString("yyyyMMdd_HHmmss")) : fi.Name;
+                                    fileHeader = string.Format("FILE|{0}|{1}|application/octet-stream\n", outName, fi.Length);
+                                }
                                 var fhBytes = Encoding.UTF8.GetBytes(fileHeader);
                                 await stream.WriteAsync(fhBytes, 0, fhBytes.Length, token);
 
                                 using (var fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, chunkSize, FileOptions.SequentialScan | FileOptions.Asynchronous))
                                 {
                                     int read;
+                                    int chunkCount = 0;
                                     while ((read = await fs.ReadAsync(buffer, 0, buffer.Length, token)) > 0)
                                     {
+                                        if (token.IsCancellationRequested || _isTransferCancelled)
+                                        {
+                                            throw new OperationCanceledException("Transfer cancelled");
+                                        }
+
+                                        chunkCount++;
+                                        if (chunkCount % 16 == 0 && stream.DataAvailable)
+                                        {
+                                            byte[] checkBuf = new byte[128];
+                                            int cr = await stream.ReadAsync(checkBuf, 0, checkBuf.Length, token);
+                                            if (cr > 0)
+                                            {
+                                                string reply = Encoding.UTF8.GetString(checkBuf, 0, cr);
+                                                if (reply.Contains("CANCEL"))
+                                                {
+                                                    throw new OperationCanceledException("Cancelled by receiver");
+                                                }
+                                            }
+                                        }
+
                                         await stream.WriteAsync(buffer, 0, read, token);
                                         sentBytes += read;
                                         double elapsedSec = Math.Max(0.05, sw.Elapsed.TotalSeconds);
@@ -3110,6 +4232,35 @@ namespace BeamDropWindows
                     }
                 }, token);
 
+                if (!_isTransferCancelled && !token.IsCancellationRequested)
+                {
+                    transferSuccessful = true;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                BroadcastAuraPathSync(peer.Ip, "CANCELLED");
+                SendTcpCancelSignalToPeer(peer.Ip, TCP_PORT, _deviceName);
+            }
+            catch (Exception ex)
+            {
+                BroadcastAuraPathSync(peer.Ip, "CANCELLED");
+                if (!_isTransferCancelled && !(ex is OperationCanceledException))
+                {
+                    MessageBox.Show(this, "Transfer failed: " + ex.Message, "BeamDrop Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            finally
+            {
+                lock (_transferLock)
+                {
+                    _activeOutgoingTcpClient = null;
+                }
+                HideTransferOverlay();
+            }
+
+            if (transferSuccessful)
+            {
                 double finalSpeed = (totalBytes / (1024.0 * 1024.0)) / Math.Max(0.05, sw.Elapsed.TotalSeconds);
                 foreach (var f in files)
                 {
@@ -3129,26 +4280,25 @@ namespace BeamDropWindows
                 _auraPathState.MigrationProgress = 1.0;
                 _auraPathState.IsActive = false;
                 BroadcastAuraPathSync(peer.Ip, "COMPLETED");
+                if (_telemetryChannel != null)
+                {
+                    _telemetryChannel.SendUnicast(new PortalTelemetryPacket
+                    {
+                        Type = "TRANSFER_COMPLETE",
+                        SessionId = sessionId,
+                        TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                        EdgeSide = _labConfig.EdgeSide,
+                        TransferId = sessionId,
+                        Progress = 1.0
+                    }, peer.Ip);
+                }
 
-                // Immediately clear staged files AND immediately self-dismiss the discreet progress indicator
                 ClearStagedSelection();
-                HideTransferOverlay();
-
                 string firstFile = files.FirstOrDefault();
                 string displayTitle = files.Count > 1 ? string.Format("{0} Files Sent!", files.Count) : "File Sent!";
                 string displayName = files.Count > 1 ? string.Format("{0} files", files.Count) : Path.GetFileName(firstFile);
                 ShowCompletionToast(displayTitle, string.Format("Delivered to {0}", peer.Name), displayName, totalBytes, firstFile);
                 PlayCompletionChime();
-            }
-            catch (Exception ex)
-            {
-                _auraPathState.IsActive = false;
-                BroadcastAuraPathSync(peer.Ip, "CANCELLED");
-                HideTransferOverlay();
-                if (!(ex is OperationCanceledException))
-                {
-                    MessageBox.Show(this, "Transfer failed: " + ex.Message, "BeamDrop Error", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
             }
         }
 
@@ -3263,11 +4413,21 @@ namespace BeamDropWindows
             };
             sendBtn.Click += (s, e) =>
             {
-                if (!string.IsNullOrWhiteSpace(box.Text))
+                var trimmed = (box.Text ?? "").Trim();
+                if (!string.IsNullOrWhiteSpace(trimmed))
                 {
-                    var tmp = Path.Combine(Path.GetTempPath(), "BeamText_" + (DateTime.Now.Ticks % 100000) + ".txt");
-                    File.WriteAllText(tmp, box.Text);
-                    _stagedFiles.Add(tmp);
+                    if (trimmed.Length <= 500)
+                    {
+                        var tmp = Path.Combine(Path.GetTempPath(), "__BEAMDROP_PLAIN_TEXT__" + (DateTime.Now.Ticks % 100000) + ".txt");
+                        File.WriteAllText(tmp, trimmed, Encoding.UTF8);
+                        _stagedFiles.Add(tmp);
+                    }
+                    else
+                    {
+                        var tmp = Path.Combine(Path.GetTempPath(), "BeamText_" + (DateTime.Now.Ticks % 100000) + ".txt");
+                        File.WriteAllText(tmp, trimmed, Encoding.UTF8);
+                        _stagedFiles.Add(tmp);
+                    }
                     RefreshStagedSelectionUi();
                 }
                 prompt.Close();
@@ -3289,12 +4449,21 @@ namespace BeamDropWindows
             }
             else if (Clipboard.ContainsText())
             {
-                var txt = Clipboard.GetText();
+                var txt = (Clipboard.GetText() ?? "").Trim();
                 if (!string.IsNullOrWhiteSpace(txt))
                 {
-                    var tmp = Path.Combine(Path.GetTempPath(), "Clipboard_" + (DateTime.Now.Ticks % 100000) + ".txt");
-                    File.WriteAllText(tmp, txt);
-                    _stagedFiles.Add(tmp);
+                    if (txt.Length <= 500)
+                    {
+                        var tmp = Path.Combine(Path.GetTempPath(), "__BEAMDROP_PLAIN_TEXT__" + (DateTime.Now.Ticks % 100000) + ".txt");
+                        File.WriteAllText(tmp, txt, Encoding.UTF8);
+                        _stagedFiles.Add(tmp);
+                    }
+                    else
+                    {
+                        var tmp = Path.Combine(Path.GetTempPath(), "Clipboard_" + (DateTime.Now.Ticks % 100000) + ".txt");
+                        File.WriteAllText(tmp, txt, Encoding.UTF8);
+                        _stagedFiles.Add(tmp);
+                    }
                     RefreshStagedSelectionUi();
                 }
             }
@@ -3374,9 +4543,60 @@ namespace BeamDropWindows
         // =====================================================================
         // NETWORKING: Unified TCP 8988 + UDP 8989 Beacon + mDNS + Subnet Probe
         // =====================================================================
+        private static void EnsureWindowsFirewallRules(bool promptElevation)
+        {
+            Task.Run(() =>
+            {
+                try
+                {
+                    var chk = new ProcessStartInfo("netsh", "advfirewall firewall show rule name=\"BeamDrop Continuity UDP 8991\"")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    };
+                    bool hasRule = false;
+                    using (var proc = Process.Start(chk))
+                    {
+                        if (proc != null)
+                        {
+                            proc.WaitForExit(2000);
+                            hasRule = (proc.ExitCode == 0);
+                        }
+                    }
+                    if (hasRule) return;
+
+                    string cmdArgs = "/c " +
+                        "netsh advfirewall firewall add rule name=\"BeamDrop Continuity TCP 8988\" dir=in action=allow protocol=TCP localport=8988 profile=any & " +
+                        "netsh advfirewall firewall add rule name=\"BeamDrop Continuity UDP 8989\" dir=in action=allow protocol=UDP localport=8989 profile=any & " +
+                        "netsh advfirewall firewall add rule name=\"BeamDrop Continuity UDP 8991\" dir=in action=allow protocol=UDP localport=8991 profile=any";
+
+                    var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+                    var principal = new System.Security.Principal.WindowsPrincipal(identity);
+                    bool isAdmin = principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+                    if (!isAdmin && !promptElevation) return;
+
+                    var addPsi = new ProcessStartInfo("cmd.exe", cmdArgs)
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = !isAdmin,
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    };
+                    if (!isAdmin && promptElevation) addPsi.Verb = "runas";
+                    using (var addProc = Process.Start(addPsi))
+                    {
+                        if (addProc != null) addProc.WaitForExit(4000);
+                    }
+                }
+                catch { }
+            });
+        }
+
         private void StartNetworkEngines()
         {
             var token = _cts.Token;
+            EnsureWindowsFirewallRules(false);
+            _telemetryChannel = new PortalTelemetrySideChannel(() => _localIp, HandleIncomingTelemetryPacket);
+            _telemetryChannel.Start();
             Task.Run(() => RunTcpServerLoopAsync(token), token);
             Task.Run(() => RunUdpBeaconListenerAsync(token), token);
             Task.Run(() => RunUdpBeaconBroadcasterAsync(token), token);
@@ -3427,8 +4647,24 @@ namespace BeamDropWindows
                         string firstLine = ReadUtf8Line(stream);
                         if (string.IsNullOrEmpty(firstLine)) return;
 
-                        // 1. Unified Handshake Verification Ping
-                        // Supports both BEAMDROP_PING|<deviceId>|<deviceName>|<type> AND BEAMDROP_PING|<deviceName>|<port>|<type>
+                        // 1. BEAMDROP_CANCEL out-of-band signal
+                        if (firstLine.StartsWith("BEAMDROP_CANCEL"))
+                        {
+                            CancelActiveTransfer(initiatedLocally: false);
+                            return;
+                        }
+
+                        // 1b. BEAMDROP_BYE departure signal
+                        if (firstLine.StartsWith("BEAMDROP_BYE"))
+                        {
+                            var parts = firstLine.Split('|');
+                            string byeId = parts.Length > 1 ? parts[1] : "";
+                            string byeIp = (parts.Length > 2 && parts[2].Contains(".")) ? parts[2] : senderIp;
+                            RemovePeerByIdOrIp(byeId, byeIp);
+                            return;
+                        }
+
+                        // 2. Unified Handshake Verification Ping
                         if (firstLine.StartsWith("BEAMDROP_PING|"))
                         {
                             var parts = firstLine.Split('|');
@@ -3459,7 +4695,7 @@ namespace BeamDropWindows
                             return;
                         }
 
-                        // 2. Incoming File Transfer Stream (BEAMDROP_V1|senderName|fileCount|totalBytes)
+                        // 3. Incoming File Transfer Stream (BEAMDROP_V1|senderName|fileCount|totalBytes)
                         if (firstLine.StartsWith("BEAMDROP_V1|"))
                         {
                             var parts = firstLine.Split('|');
@@ -3468,6 +4704,18 @@ namespace BeamDropWindows
                             long totalBytes = parts.Length > 3 ? long.Parse(parts[3]) : 0L;
                             string flowDirection = parts.Length > 4 ? parts[4].Trim().ToUpperInvariant() : "TOP";
                             _auraPathState.FlowDirection = flowDirection;
+
+                            CancellationToken sessionToken;
+                            lock (_transferLock)
+                            {
+                                _isTransferCancelled = false;
+                                _activeIncomingTcpClient = client;
+                                _activeTransferPeerIp = senderIp;
+                                _activeTransferPeerName = senderName;
+                                _currentReceivingTempFiles.Clear();
+                                _activeTransferCts = new CancellationTokenSource();
+                                sessionToken = _activeTransferCts.Token;
+                            }
 
                             RegisterDiscoveredPeer("peer_" + senderIp, senderName, senderIp, TCP_PORT, "PHONE");
                             ShowTransferOverlay("Receiving from " + senderName, "Incoming file...", 0.0, 0.0);
@@ -3479,70 +4727,236 @@ namespace BeamDropWindows
                             var sw = Stopwatch.StartNew();
                             int chunkSize = (_settings != null && _settings.TurboSpeedMode) ? (1024 * 1024) : 65536;
                             byte[] buffer = new byte[chunkSize];
-                            string lastDestPath = null;
-                            string lastFileName = null;
 
-                            for (int i = 0; i < fileCount; i++)
+                            var completedFiles = new List<Tuple<string, string, long>>();
+                            bool transferAborted = false;
+
+                            try
                             {
-                                string fileHdr = ReadUtf8Line(stream);
-                                if (string.IsNullOrEmpty(fileHdr) || !fileHdr.StartsWith("FILE|")) break;
-                                var fParts = fileHdr.Split('|');
-                                string fileName = SanitizeFileName(fParts.Length > 1 ? fParts[1] : ("Received_" + i));
-                                long fileSize = fParts.Length > 2 ? long.Parse(fParts[2]) : 0L;
-
-                                string destPath = GetUniqueFilePath(_downloadDir, fileName);
-                                lastDestPath = destPath;
-                                lastFileName = fileName;
-                                long remaining = fileSize;
-                                using (var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, chunkSize, FileOptions.SequentialScan | FileOptions.Asynchronous))
+                                for (int i = 0; i < fileCount; i++)
                                 {
-                                    while (remaining > 0)
+                                    if (sessionToken.IsCancellationRequested || _isTransferCancelled)
                                     {
-                                        int toRead = (int)Math.Min(buffer.Length, remaining);
-                                        int read = await stream.ReadAsync(buffer, 0, toRead, token);
-                                        if (read <= 0) break;
-                                        await fs.WriteAsync(buffer, 0, read, token);
-                                        remaining -= read;
-                                        totalReceived += read;
+                                        transferAborted = true;
+                                        break;
+                                    }
 
-                                        double elapsed = Math.Max(0.05, sw.Elapsed.TotalSeconds);
-                                        double mbps = (totalReceived / (1024.0 * 1024.0)) / elapsed;
-                                        double prog = totalBytes > 0 ? (double)totalReceived / totalBytes : 1.0;
-                                        UpdateTransferOverlay(fileName, prog, mbps);
+                                    string fileHdr = ReadUtf8Line(stream);
+                                    if (string.IsNullOrEmpty(fileHdr))
+                                    {
+                                        transferAborted = true;
+                                        break;
+                                    }
+
+                                    var fParts = fileHdr.Split('|');
+                                    string fileName = "Received_" + i;
+                                    long fileSize = 0L;
+                                    string fileMime = "";
+
+                                    if (fParts[0] == "FILE" && fParts.Length >= 3)
+                                    {
+                                        fileName = SanitizeFileName(fParts[1]);
+                                        long.TryParse(fParts[2], out fileSize);
+                                        fileMime = fParts.Length > 3 ? fParts[3] : "";
+                                    }
+                                    else if (fParts[0] == "TEXT" && fParts.Length >= 2)
+                                    {
+                                        fileName = "__BEAMDROP_PLAIN_TEXT__";
+                                        long.TryParse(fParts[1], out fileSize);
+                                        fileMime = fParts.Length > 2 ? fParts[2] : "text/plain;beamdrop-raw";
+                                    }
+                                    else if (fParts.Length >= 2)
+                                    {
+                                        fileName = SanitizeFileName(fParts[0]);
+                                        long.TryParse(fParts[1], out fileSize);
+                                        fileMime = fParts.Length > 2 ? fParts[2] : "";
+                                    }
+                                    else
+                                    {
+                                        transferAborted = true;
+                                        break;
+                                    }
+
+                                    bool isPlainText = fileName == "__BEAMDROP_PLAIN_TEXT__" ||
+                                        fileMime.IndexOf("beamdrop-raw", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                        fParts[0] == "TEXT" ||
+                                        ((fileMime.IndexOf("text/plain", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                          fileName.StartsWith("Text_", StringComparison.OrdinalIgnoreCase) ||
+                                          fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) && fileSize > 0 && fileSize <= 500);
+
+                                    if (isPlainText)
+                                    {
+                                        byte[] textBytes = new byte[fileSize];
+                                        int textRead = 0;
+                                        while (textRead < fileSize)
+                                        {
+                                            if (sessionToken.IsCancellationRequested || _isTransferCancelled)
+                                            {
+                                                transferAborted = true;
+                                                break;
+                                            }
+                                            int toRead = (int)Math.Min(buffer.Length, fileSize - textRead);
+                                            int read = await stream.ReadAsync(textBytes, textRead, toRead, sessionToken);
+                                            if (read <= 0) { transferAborted = true; break; }
+                                            textRead += read;
+                                            totalReceived += read;
+                                        }
+
+                                        if (!transferAborted)
+                                        {
+                                            string textContent = Encoding.UTF8.GetString(textBytes);
+                                            if (textContent.Length <= 500)
+                                            {
+                                                Dispatcher.BeginInvoke(new Action(() =>
+                                                {
+                                                    ShowReceivedPlainTextWindow(senderName, textContent);
+                                                }));
+                                                string snippetPreview = textContent.Length > 35
+                                                    ? textContent.Substring(0, 35).Replace("\r", " ").Replace("\n", " ") + "..."
+                                                    : textContent.Replace("\r", " ").Replace("\n", " ");
+                                                _history.Insert(0, new TransferLogEntry
+                                                {
+                                                    FileName = "Plain Text: " + snippetPreview,
+                                                    Direction = "RECEIVED",
+                                                    PeerName = senderName,
+                                                    SizeBytes = textBytes.Length,
+                                                    SpeedMbps = 0,
+                                                    Status = "COPIED",
+                                                    SavedPath = "",
+                                                    Timestamp = DateTime.Now.ToString("HH:mm:ss")
+                                                });
+                                                ReceivingHistoryManager.AddRecord("Plain Text: " + snippetPreview, textContent, textBytes.Length, senderName, senderIp, DateTime.Now);
+                                                PlayCompletionChime();
+                                            }
+                                            else
+                                            {
+                                                string txtName = string.Format("Pasted_Text_{0}.txt", DateTime.Now.ToString("yyyyMMdd_HHmmss"));
+                                                string txtDestPath = GetUniqueFilePath(_downloadDir, txtName);
+                                                File.WriteAllBytes(txtDestPath, textBytes);
+                                                completedFiles.Add(Tuple.Create(txtName, txtDestPath, (long)textBytes.Length));
+                                            }
+                                        }
+                                        continue;
+                                    }
+
+                                    string destPath = GetUniqueFilePath(_downloadDir, fileName, fileSize);
+                                    lock (_transferLock)
+                                    {
+                                        _currentReceivingTempFiles.Add(destPath);
+                                    }
+
+                                    long remaining = fileSize;
+                                    using (var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, chunkSize, FileOptions.SequentialScan | FileOptions.Asynchronous))
+                                    {
+                                        while (remaining > 0)
+                                        {
+                                            if (sessionToken.IsCancellationRequested || _isTransferCancelled)
+                                            {
+                                                transferAborted = true;
+                                                break;
+                                            }
+
+                                            int toRead = (int)Math.Min(buffer.Length, remaining);
+                                            int read = await stream.ReadAsync(buffer, 0, toRead, sessionToken);
+                                            if (read <= 0)
+                                            {
+                                                transferAborted = true;
+                                                break;
+                                            }
+                                            await fs.WriteAsync(buffer, 0, read, sessionToken);
+                                            remaining -= read;
+                                            totalReceived += read;
+
+                                            double elapsed = Math.Max(0.05, sw.Elapsed.TotalSeconds);
+                                            double mbps = (totalReceived / (1024.0 * 1024.0)) / elapsed;
+                                            double prog = totalBytes > 0 ? (double)totalReceived / totalBytes : 1.0;
+                                            UpdateTransferOverlay(fileName, prog, mbps);
+                                            if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferProgress(prog);
+                                        }
+                                    }
+
+                                    if (transferAborted || remaining > 0)
+                                    {
+                                        transferAborted = true;
+                                        try { if (File.Exists(destPath)) File.Delete(destPath); } catch {}
+                                        lock (_transferLock) { _currentReceivingTempFiles.Remove(destPath); }
+                                        break;
+                                    }
+                                    else
+                                    {
+                                        completedFiles.Add(Tuple.Create(fileName, destPath, fileSize));
                                     }
                                 }
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                transferAborted = true;
+                            }
+                            catch (Exception)
+                            {
+                                transferAborted = true;
+                            }
 
+                            if (transferAborted || _isTransferCancelled)
+                            {
+                                CleanupPartialReceivingFiles();
+                                HideTransferOverlay();
+                                try
+                                {
+                                    byte[] cancelAck = Encoding.UTF8.GetBytes("CANCEL\n");
+                                    await stream.WriteAsync(cancelAck, 0, cancelAck.Length);
+                                    await stream.FlushAsync();
+                                }
+                                catch {}
+                                return;
+                            }
+
+                            if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferComplete();
+                            byte[] ack = Encoding.UTF8.GetBytes("OK\n");
+                            await stream.WriteAsync(ack, 0, ack.Length, sessionToken);
+                            await stream.FlushAsync(sessionToken);
+
+                            HideTransferOverlay();
+
+                            foreach (var cf in completedFiles)
+                            {
                                 double speedMbps = (totalReceived / (1024.0 * 1024.0)) / Math.Max(0.05, sw.Elapsed.TotalSeconds);
                                 _history.Insert(0, new TransferLogEntry
                                 {
-                                    FileName = fileName,
+                                    FileName = cf.Item1,
                                     Direction = "RECEIVED",
                                     PeerName = senderName,
-                                    SizeBytes = fileSize,
+                                    SizeBytes = cf.Item3,
                                     SpeedMbps = speedMbps,
                                     Status = "COMPLETED",
-                                    SavedPath = destPath,
+                                    SavedPath = cf.Item2,
                                     Timestamp = DateTime.Now.ToString("HH:mm:ss")
                                 });
+                                ReceivingHistoryManager.AddRecord(cf.Item1, cf.Item2, cf.Item3, senderName, senderIp, DateTime.Now);
                             }
+                            lock (_transferLock) { _currentReceivingTempFiles.Clear(); }
 
-                            byte[] ack = Encoding.UTF8.GetBytes("OK\n");
-                            await stream.WriteAsync(ack, 0, ack.Length, token);
-                            await stream.FlushAsync(token);
+                            Dispatcher.Invoke(() => { if (_isHistoryOpen) RefreshHistoryListUi(); });
 
-                            // Immediately self-dismiss the discreet progress indicator upon completion
-                            HideTransferOverlay();
-
-                            string displayTitle = fileCount > 1 ? string.Format("{0} Files Received!", fileCount) : "File Received!";
-                            string displayName = fileCount > 1 ? string.Format("{0} files ({1})", fileCount, FormatFileSize(totalBytes)) : lastFileName;
-                            ShowCompletionToast(displayTitle, string.Format("Received from {0}", senderName), displayName, totalBytes, lastDestPath);
-                            PlayCompletionChime();
+                            if (completedFiles.Count > 0)
+                            {
+                                string displayTitle = completedFiles.Count > 1 ? string.Format("{0} Files Received!", completedFiles.Count) : "File Received!";
+                                var lastFileTuple = completedFiles[completedFiles.Count - 1];
+                                string displayName = completedFiles.Count > 1 ? string.Format("{0} files ({1})", completedFiles.Count, FormatFileSize(totalBytes)) : lastFileTuple.Item1;
+                                string lastPath = lastFileTuple.Item2;
+                                ShowCompletionToast(displayTitle, string.Format("Received from {0}", senderName), displayName, totalBytes, lastPath);
+                                PlayCompletionChime();
+                            }
                         }
                     }
                 }
-                catch
+                catch { }
+                finally
                 {
-                    HideTransferOverlay();
+                    lock (_transferLock)
+                    {
+                        _activeIncomingTcpClient = null;
+                    }
                 }
             }
         }
@@ -3573,7 +4987,14 @@ namespace BeamDropWindows
                             string senderSocketIp = res.RemoteEndPoint != null ? res.RemoteEndPoint.Address.ToString() : "";
                             string msg = Encoding.UTF8.GetString(res.Buffer).Trim();
 
-                            if (msg.StartsWith("BEAMDROP_BEACON|"))
+                            if (msg.StartsWith("BEAMDROP_BYE") || msg.StartsWith("BEAMDROP_OFFLINE") || msg.StartsWith("BEAMDROP_EXIT"))
+                            {
+                                var parts = msg.Split('|');
+                                string byeId = parts.Length > 1 ? parts[1] : "";
+                                string byeIp = (parts.Length > 2 && parts[2].Contains(".")) ? parts[2] : senderSocketIp;
+                                RemovePeerByIdOrIp(byeId, byeIp);
+                            }
+                            else if (msg.StartsWith("BEAMDROP_BEACON|"))
                             {
                                 var parts = msg.Split('|');
                                 // Unified 6-part format: BEAMDROP_BEACON|<id>|<name>|<ip>|<port>|<type>
@@ -3626,9 +5047,18 @@ namespace BeamDropWindows
                                     string stateToken = parts[7];
                                     string flowDirection = parts.Length >= 9 ? parts[8].Trim().ToUpperInvariant() : "TOP";
 
-                                    if (stateToken == "COMPLETED" || stateToken == "CANCELLED" || prog >= 1.0)
+                                    if (stateToken == "COMPLETED" || prog >= 1.0)
                                     {
                                         HideTransferOverlay();
+                                    }
+                                    else if (stateToken == "CANCELLED")
+                                    {
+                                        CancelActiveTransfer(initiatedLocally: false);
+                                    }
+                                    else if (stateToken == "SWIPE" || string.IsNullOrWhiteSpace(fileName) || fileName == "Liquid Glass Beam")
+                                    {
+                                        // Only remember edge direction; never show transfer popup unless an actual file/item transfer starts
+                                        _auraPathState.FlowDirection = flowDirection;
                                     }
                                     else
                                     {
@@ -3641,10 +5071,11 @@ namespace BeamDropWindows
                                         _auraPathState.SpeedMbps = speed;
                                         _auraPathState.FlowDirection = flowDirection;
                                         _auraPathState.IsOutgoing = false;
-                                        ShowTransferOverlay("Aura Sync from " + srcDev, fileName, prog, speed);
+                                        ShowTransferOverlay("Receiving from " + srcDev, fileName, prog, speed);
                                     }
                                 }
                             }
+
                         }
                         catch (SocketException)
                         {
@@ -3689,6 +5120,71 @@ namespace BeamDropWindows
                 }
                 catch { }
             });
+        }
+
+        private void HandleIncomingTelemetryPacket(PortalTelemetryPacket pkt)
+        {
+            if (pkt == null || !_animationsEnabled) return;
+            long nowLocal = PortalTelemetrySideChannel.UnixNowMs();
+            if (pkt.Type == "PAIR_WAVE")
+            {
+                long targetLocal = _telemetryChannel != null
+                    ? _telemetryChannel.ToLocalScheduledTimeMs(pkt.TriggerAtMs, pkt.SenderIp)
+                    : nowLocal;
+                int delayMs = (int)Math.Max(0, Math.Min(250, targetLocal - nowLocal));
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { EnsureDesktopPortalOverlay().TriggerPairWave(pkt.EdgeSide, pkt.OriginYNorm, delayMs); } catch { }
+                }));
+            }
+            else if (pkt.Type == "DRAG_START")
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { EnsureDesktopPortalOverlay().HandleDragStart(pkt); } catch { }
+                }));
+            }
+            else if (pkt.Type == "DRAG_UPDATE")
+            {
+                if (pkt.EdgeProgress > 0.015 || pkt.CrossProgress > 0.015)
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        try { EnsureDesktopPortalOverlay().HandleDragUpdate(pkt.TransferId, pkt.EdgeSide, pkt.YNorm, pkt.EdgeProgress, pkt.CrossProgress); } catch { }
+                    }));
+                }
+            }
+            else if (pkt.Type == "DRAG_CANCEL")
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleDragCancel(); } catch { }
+                }));
+            }
+            else if (pkt.Type == "TRANSFER_COMMIT")
+            {
+                long targetLocal = _telemetryChannel != null
+                    ? _telemetryChannel.ToLocalScheduledTimeMs(pkt.TriggerAtMs, pkt.SenderIp)
+                    : nowLocal;
+                int delayMs = (int)Math.Max(0, Math.Min(250, targetLocal - nowLocal));
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        EnsureDesktopPortalOverlay().HandleTransferCommit(
+                            pkt.TransferId, pkt.EdgeSide, pkt.YNorm, pkt.VelocityXNorm, pkt.VelocityYNorm, delayMs, true);
+                    }
+                    catch { }
+                }));
+            }
+            else if (pkt.Type == "TRANSFER_PROGRESS")
+            {
+                if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferProgress(pkt.Progress);
+            }
+            else if (pkt.Type == "TRANSFER_COMPLETE")
+            {
+                if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferComplete();
+            }
         }
 
         private void SendUnicastBeaconReply(string targetIp)
@@ -3972,12 +5468,14 @@ namespace BeamDropWindows
         {
             if (string.IsNullOrEmpty(ip) || ip == _localIp || ip == "127.0.0.1") return;
             bool isNewOrUpdated = false;
+            bool isBrandNewPeer = false;
             double nowSec = _animClock.Elapsed.TotalSeconds;
 
             _peers.AddOrUpdate(ip,
                 ipKey =>
                 {
                     isNewOrUpdated = true;
+                    isBrandNewPeer = true;
                     _lastPeerDiscoveredTime = nowSec;
                     return new PeerNode
                     {
@@ -4004,6 +5502,25 @@ namespace BeamDropWindows
             if (isNewOrUpdated)
             {
                 RefreshPeersListUi();
+            }
+            if (isBrandNewPeer)
+            {
+                if (_telemetryChannel != null)
+                {
+                    string pairSid = "pair_" + (DateTime.Now.Ticks % 100000);
+                    _telemetryChannel.RunClockCalibration(ip, pairSid, _labConfig.EdgeSide);
+                    long scheduledTrigger = PortalTelemetrySideChannel.UnixNowMs() + _telemetryChannel.GetClockOffsetMs(ip) + 25L;
+                    _telemetryChannel.SendUnicast(new PortalTelemetryPacket
+                    {
+                        Type = "PAIR_WAVE",
+                        SessionId = pairSid,
+                        TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                        EdgeSide = _labConfig.EdgeSide,
+                        TriggerAtMs = scheduledTrigger,
+                        OriginYNorm = 0.5
+                    }, ip);
+                }
+                TriggerLocalPairIgnite(name);
             }
         }
         private static string ReadUtf8Line(Stream stream)
@@ -4049,10 +5566,18 @@ namespace BeamDropWindows
             return string.IsNullOrWhiteSpace(name) ? "Received_File.bin" : name;
         }
 
-        private static string GetUniqueFilePath(string dir, string fileName)
+        private static string GetUniqueFilePath(string dir, string fileName, long expectedSize = -1)
         {
             string candidate = Path.Combine(dir, fileName);
             if (!File.Exists(candidate)) return candidate;
+            try
+            {
+                if (expectedSize > 0 && new FileInfo(candidate).Length == expectedSize)
+                {
+                    return candidate;
+                }
+            }
+            catch { }
             string stem = Path.GetFileNameWithoutExtension(fileName);
             string ext = Path.GetExtension(fileName);
             int counter = 1;
@@ -4063,7 +5588,7 @@ namespace BeamDropWindows
             return candidate;
         }
 
-        private static string FormatFileSize(long bytes)
+        public static string FormatFileSize(long bytes)
         {
             if (bytes >= 1024L * 1024L * 1024L) return string.Format("{0:F2} GB", bytes / (1024.0 * 1024.0 * 1024.0));
             if (bytes >= 1024L * 1024L) return string.Format("{0:F1} MB", bytes / (1024.0 * 1024.0));
@@ -4148,64 +5673,53 @@ namespace BeamDropWindows
             return card;
         }
 
-        private void AddSettingsThemeSelectorRow(StackPanel parent)
+                private void AddSettingsThemeModeRow(StackPanel parent)
         {
-            var dock = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
+            var dock = new DockPanel { Margin = new Thickness(0, 4, 0, 10) };
             dock.Children.Add(new TextBlock
             {
-                Text = "Theme",
+                Text = "Appearance",
                 FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(_currentTextPrimary),
                 VerticalAlignment = VerticalAlignment.Center
             });
 
             var segStack = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            string[] modes = { "System", "Dark", "Light" };
+            string rawMode = _settings.ThemeMode ?? "Dark";
+            string currentMode = (string.Equals(rawMode, "Light", StringComparison.OrdinalIgnoreCase) || string.Equals(rawMode, "System", StringComparison.OrdinalIgnoreCase))
+                ? rawMode
+                : "Dark";
 
-            var darkPill = new Border
+            foreach (var mode in modes)
             {
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(_isDarkMode ? _currentMintAccent : Color.FromArgb(35, 128, 128, 128)),
-                BorderBrush = new SolidColorBrush(_currentCardBorder),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(12, 6, 12, 6),
-                Margin = new Thickness(0, 0, 8, 0),
-                Cursor = Cursors.Hand
-            };
-            darkPill.Child = new TextBlock
-            {
-                Text = "🌙 Dark Theme",
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(_isDarkMode ? Color.FromRgb(15, 23, 42) : _currentTextPrimary)
-            };
-            darkPill.MouseLeftButtonUp += (s, e) =>
-            {
-                if (!_isDarkMode) ApplyTheme(true);
-            };
+                string m = mode;
+                bool isSel = string.Equals(m, currentMode, StringComparison.OrdinalIgnoreCase);
+                var pill = new Border
+                {
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(isSel ? Color.FromArgb(42, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B) : Color.FromArgb(20, 128, 128, 128)),
+                    BorderBrush = new SolidColorBrush(isSel ? _currentMintAccent : _currentCardBorder),
+                    BorderThickness = new Thickness(isSel ? 1.2 : 1),
+                    Padding = new Thickness(12, 5, 12, 5),
+                    Margin = new Thickness(0, 0, 6, 0),
+                    Cursor = Cursors.Hand
+                };
+                pill.Child = new TextBlock
+                {
+                    Text = m,
+                    FontSize = 11.5,
+                    FontWeight = isSel ? FontWeights.SemiBold : FontWeights.Normal,
+                    Foreground = new SolidColorBrush(isSel ? _currentMintAccent : _currentTextSecondary)
+                };
+                pill.MouseLeftButtonUp += (s, e) =>
+                {
+                    ApplyThemePalette(m, _settings.ColorTheme ?? "LocalSend");
+                };
+                segStack.Children.Add(pill);
+            }
 
-            var lightPill = new Border
-            {
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(!_isDarkMode ? _currentMintAccent : Color.FromArgb(35, 128, 128, 128)),
-                BorderBrush = new SolidColorBrush(_currentCardBorder),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(12, 6, 12, 6),
-                Cursor = Cursors.Hand
-            };
-            lightPill.Child = new TextBlock
-            {
-                Text = "☀️ Light Theme",
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(!_isDarkMode ? Colors.White : _currentTextPrimary)
-            };
-            lightPill.MouseLeftButtonUp += (s, e) =>
-            {
-                if (_isDarkMode) ApplyTheme(false);
-            };
-
-            segStack.Children.Add(darkPill);
-            segStack.Children.Add(lightPill);
             DockPanel.SetDock(segStack, Dock.Right);
             dock.Children.Add(segStack);
             parent.Children.Add(dock);
@@ -4248,8 +5762,8 @@ namespace BeamDropWindows
             {
                 Text = "📁 Change...",
                 FontSize = 11.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42))
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Colors.White)
             };
             changeBtn.MouseLeftButtonUp += (s, e) =>
             {
@@ -4337,8 +5851,8 @@ namespace BeamDropWindows
             {
                 Text = "✏ Rename...",
                 FontSize = 11.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42))
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Colors.White)
             };
             renameBtn.MouseLeftButtonUp += (s, e) =>
             {
@@ -4431,8 +5945,8 @@ namespace BeamDropWindows
             {
                 Text = buttonText,
                 FontSize = 11.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(isPrimary ? Color.FromRgb(15, 23, 42) : _currentTextPrimary)
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(isPrimary ? Colors.White : _currentTextPrimary)
             };
             btn.MouseLeftButtonUp += (s, e) => onClick();
 
@@ -4492,7 +6006,7 @@ namespace BeamDropWindows
                 Width = 50,
                 Height = 26,
                 CornerRadius = new CornerRadius(13),
-                Background = new SolidColorBrush(state ? _currentMintAccent : Color.FromArgb(60, 128, 128, 128)),
+                Background = new SolidColorBrush(state ? _currentMintAccent : Color.FromArgb(_isDarkMode ? (byte)65 : (byte)85, 148, 163, 184)),
                 Padding = new Thickness(3),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Cursor = Cursors.Hand
@@ -4501,20 +6015,720 @@ namespace BeamDropWindows
             {
                 Width = 20,
                 Height = 20,
-                Fill = new SolidColorBrush(_currentBg),
+                Fill = new SolidColorBrush(Colors.White),
                 HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left
             };
             pill.Child = knob;
             pill.MouseLeftButtonUp += (s, e) =>
             {
                 state = !state;
-                pill.Background = new SolidColorBrush(state ? _currentMintAccent : Color.FromArgb(60, 128, 128, 128));
+                pill.Background = new SolidColorBrush(state ? _currentMintAccent : Color.FromArgb(_isDarkMode ? (byte)65 : (byte)85, 148, 163, 184));
                 knob.HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left;
                 onChanged(state);
             };
             DockPanel.SetDock(pill, Dock.Right);
             dock.Children.Add(pill);
             parent.Children.Add(dock);
+        }
+
+        public void ShowNetworkInfoDialog()
+        {
+            try
+            {
+                var dlg = new NetworkInfoDialog(
+                    _isDarkMode,
+                    _deviceName,
+                    _deviceId,
+                    _localIp,
+                    TCP_PORT,
+                    UDP_PORT,
+                    _peers,
+                    _downloadDir,
+                    () => TriggerSubnetScan()
+                );
+                dlg.Owner = this;
+                dlg.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Could not open Network Diagnostics: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void BuildHistoryDrawer()
+        {
+            _historyOverlayHost = new Grid
+            {
+                Visibility = Visibility.Collapsed,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            Panel.SetZIndex(_historyOverlayHost, 900);
+            Grid.SetColumn(_historyOverlayHost, 0);
+            Grid.SetColumnSpan(_historyOverlayHost, 2);
+
+            // 1. Semi-transparent dark scrim backdrop
+            _historyScrim = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(145, 5, 10, 20)),
+                Opacity = 0.0,
+                Cursor = Cursors.Hand
+            };
+            _historyScrim.MouseLeftButtonUp += (s, e) => CloseHistoryDrawer();
+            _historyOverlayHost.Children.Add(_historyScrim);
+
+            // 2. Sliding Drawer Panel (docked to Right, slides Right to Left)
+            _historyDrawer = new Border
+            {
+                Width = 470,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Background = new LinearGradientBrush(
+                    _isDarkMode ? Color.FromRgb(14, 18, 25) : Color.FromRgb(248, 250, 252),
+                    _isDarkMode ? Color.FromRgb(18, 23, 32) : Color.FromRgb(241, 245, 249),
+                    new Point(0, 0),
+                    new Point(0, 1)
+                ),
+                BorderBrush = new SolidColorBrush(_currentCardBorder),
+                BorderThickness = new Thickness(1.0, 0, 0, 0),
+                Effect = new DropShadowEffect
+                {
+                    Color = Colors.Black,
+                    BlurRadius = 36,
+                    ShadowDepth = -4,
+                    Opacity = _isDarkMode ? 0.55 : 0.18
+                }
+            };
+
+            _historyDrawerTranslate = new TranslateTransform(490, 0);
+            _historyDrawer.RenderTransform = _historyDrawerTranslate;
+
+            var drawerDock = new DockPanel { Margin = new Thickness(24, 20, 24, 20) };
+
+            // --- Header Section ---
+            var headerStack = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
+            DockPanel.SetDock(headerStack, Dock.Top);
+
+            // Top Header Row: Title + Count Badge + Close Button
+            var topRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+
+            var closeBtn = new Border
+            {
+                Width = 32,
+                Height = 32,
+                CornerRadius = new CornerRadius(16),
+                Background = new SolidColorBrush(_isDarkMode ? Color.FromArgb(60, 255, 255, 255) : Color.FromArgb(40, 0, 0, 0)),
+                Cursor = Cursors.Hand,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                ToolTip = "Close History (Esc)"
+            };
+            var closeCanvas = new Canvas
+            {
+                Width = 12,
+                Height = 12,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var closePath = new SystemPath
+            {
+                Data = Geometry.Parse("M2,2 L10,10 M10,2 L2,10"),
+                Stroke = new SolidColorBrush(_currentTextPrimary),
+                StrokeThickness = 2.0,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            };
+            closeCanvas.Children.Add(closePath);
+            closeBtn.Child = closeCanvas;
+            closeBtn.MouseEnter += (s, e) => closeBtn.Background = new SolidColorBrush(Color.FromArgb(120, 239, 68, 68));
+            closeBtn.MouseLeave += (s, e) => closeBtn.Background = new SolidColorBrush(_isDarkMode ? Color.FromArgb(60, 255, 255, 255) : Color.FromArgb(40, 0, 0, 0));
+            closeBtn.MouseLeftButtonUp += (s, e) => CloseHistoryDrawer();
+            DockPanel.SetDock(closeBtn, Dock.Right);
+            topRow.Children.Add(closeBtn);
+
+            var titleStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            titleStack.Children.Add(new TextBlock
+            {
+                Text = "Receiving History",
+                FontSize = 20,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(_currentTextPrimary)
+            });
+
+            _historyCountText = new TextBlock
+            {
+                Text = "0 Files",
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(_currentMintAccent),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var badgePill = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)32 : (byte)22, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(80, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 3, 8, 3),
+                Margin = new Thickness(10, 0, 0, 0),
+                Child = _historyCountText
+            };
+            titleStack.Children.Add(badgePill);
+            topRow.Children.Add(titleStack);
+            headerStack.Children.Add(topRow);
+
+            // Subtitle & Action Links
+            var subRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+            subRow.Children.Add(new TextBlock
+            {
+                Text = "Recent files transferred to this Windows PC",
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(_currentTextSecondary),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var actionLinks = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+
+            var openFolderBtn = new TextBlock
+            {
+                Text = "Open Folder",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(_currentMintAccent),
+                Cursor = Cursors.Hand,
+                Margin = new Thickness(0, 0, 14, 0)
+            };
+            openFolderBtn.MouseLeftButtonUp += (s, e) =>
+            {
+                try { Process.Start("explorer.exe", _downloadDir); } catch { }
+            };
+            actionLinks.Children.Add(openFolderBtn);
+
+            var clearBtn = new TextBlock
+            {
+                Text = "Clear All",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromArgb(200, 248, 113, 113)),
+                Cursor = Cursors.Hand
+            };
+            clearBtn.MouseLeftButtonUp += (s, e) =>
+            {
+                var result = MessageBox.Show(this, "Are you sure you want to clear receiving history?", "Clear History", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (result == MessageBoxResult.Yes)
+                {
+                    ReceivingHistoryManager.ClearHistory();
+                    RefreshHistoryListUi();
+                }
+            };
+            actionLinks.Children.Add(clearBtn);
+            DockPanel.SetDock(actionLinks, Dock.Right);
+            subRow.Children.Add(actionLinks);
+            headerStack.Children.Add(subRow);
+
+            drawerDock.Children.Add(headerStack);
+
+            // --- Scrollable Cards Section ---
+            var scroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Focusable = false
+            };
+
+            _historyCardsStack = new StackPanel { Margin = new Thickness(0, 4, 4, 12) };
+
+            // Empty state container
+            _historyEmptyContainer = new Border
+            {
+                Margin = new Thickness(0, 80, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            var emptyStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            var emptyIconGrid = new Grid
+            {
+                Width = 72,
+                Height = 72,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 16)
+            };
+            var emptyIconBg = new Border
+            {
+                Width = 72,
+                Height = 72,
+                CornerRadius = new CornerRadius(36),
+                Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)28 : (byte)20, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(70, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                BorderThickness = new Thickness(1.2)
+            };
+            emptyIconGrid.Children.Add(emptyIconBg);
+
+            var emptyCanvas = new Canvas
+            {
+                Width = 40,
+                Height = 40,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var radarPath1 = new SystemPath
+            {
+                Data = Geometry.Parse("M6,20 A14,14 0 0,1 34,20"),
+                Stroke = new SolidColorBrush(Color.FromArgb(130, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                StrokeThickness = 2.2,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            };
+            var radarPath2 = new SystemPath
+            {
+                Data = Geometry.Parse("M11,24 A9,9 0 0,1 29,24"),
+                Stroke = new SolidColorBrush(Color.FromArgb(210, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                StrokeThickness = 2.2,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            };
+            var radarCore = new Ellipse
+            {
+                Width = 8,
+                Height = 8,
+                Fill = new SolidColorBrush(_currentMintAccent)
+            };
+            Canvas.SetLeft(radarCore, 16);
+            Canvas.SetTop(radarCore, 27);
+            emptyCanvas.Children.Add(radarPath1);
+            emptyCanvas.Children.Add(radarPath2);
+            emptyCanvas.Children.Add(radarCore);
+            emptyIconGrid.Children.Add(emptyCanvas);
+
+            emptyStack.Children.Add(emptyIconGrid);
+            emptyStack.Children.Add(new TextBlock
+            {
+                Text = "No Files Received Yet",
+                FontSize = 16,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(_currentTextPrimary),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 6)
+            });
+            emptyStack.Children.Add(new TextBlock
+            {
+                Text = "When your Android phone or another PC sends files via BeamDrop, they will appear here with exact timestamp, sender, and file size.",
+                FontSize = 12,
+                Foreground = new SolidColorBrush(_currentTextSecondary),
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 320
+            });
+            _historyEmptyContainer.Child = emptyStack;
+            _historyCardsStack.Children.Add(_historyEmptyContainer);
+
+            scroll.Content = _historyCardsStack;
+            drawerDock.Children.Add(scroll);
+
+            _historyDrawer.Child = drawerDock;
+            _historyOverlayHost.Children.Add(_historyDrawer);
+            _rootGrid.Children.Add(_historyOverlayHost);
+        }
+
+        public void OpenHistoryDrawer()
+        {
+            if (_isHistoryOpen) return;
+            _isHistoryOpen = true;
+
+            RefreshHistoryListUi();
+            _historyOverlayHost.Visibility = Visibility.Visible;
+
+            // Scrim Fade-In
+            var scrimAnim = new DoubleAnimation
+            {
+                From = 0.0,
+                To = 1.0,
+                Duration = TimeSpan.FromMilliseconds(240)
+            };
+            _historyScrim.BeginAnimation(UIElement.OpacityProperty, scrimAnim);
+
+            // Drawer Slide Right-to-Left (490 -> 0)
+            var slideAnim = new DoubleAnimation
+            {
+                From = 490.0,
+                To = 0.0,
+                Duration = TimeSpan.FromMilliseconds(280),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            _historyDrawerTranslate.BeginAnimation(TranslateTransform.XProperty, slideAnim);
+        }
+
+        public void CloseHistoryDrawer()
+        {
+            if (!_isHistoryOpen) return;
+            _isHistoryOpen = false;
+
+            // Scrim Fade-Out
+            var scrimAnim = new DoubleAnimation
+            {
+                From = 1.0,
+                To = 0.0,
+                Duration = TimeSpan.FromMilliseconds(180)
+            };
+            _historyScrim.BeginAnimation(UIElement.OpacityProperty, scrimAnim);
+
+            // Drawer Slide Left-to-Right (0 -> 490)
+            var slideAnim = new DoubleAnimation
+            {
+                From = 0.0,
+                To = 490.0,
+                Duration = TimeSpan.FromMilliseconds(220),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+            };
+            slideAnim.Completed += (s, e) =>
+            {
+                if (!_isHistoryOpen)
+                {
+                    _historyOverlayHost.Visibility = Visibility.Collapsed;
+                }
+            };
+            _historyDrawerTranslate.BeginAnimation(TranslateTransform.XProperty, slideAnim);
+        }
+
+        public void RefreshHistoryListUi()
+        {
+            if (_historyCardsStack == null) return;
+            _historyCardsStack.Children.Clear();
+
+            var records = ReceivingHistoryManager.LoadHistory(_downloadDir);
+            if (_historyCountText != null)
+            {
+                _historyCountText.Text = records.Count + (records.Count == 1 ? " File" : " Files");
+            }
+
+            if (records.Count == 0)
+            {
+                _historyCardsStack.Children.Add(_historyEmptyContainer);
+                return;
+            }
+
+            foreach (var r in records)
+            {
+                try
+                {
+                    var card = CreateHistoryItemCard(r);
+                    if (card != null) _historyCardsStack.Children.Add(card);
+                }
+                catch { }
+            }
+        }
+
+        private Border CreateHistoryItemCard(ReceivedFileRecord item)
+        {
+            try
+            {
+                var card = new Border
+                {
+                    CornerRadius = new CornerRadius(12),
+                    Background = new SolidColorBrush(_currentCardSurface),
+                    BorderBrush = new SolidColorBrush(_currentCardBorder),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(14, 12, 14, 12),
+                    Margin = new Thickness(0, 0, 0, 10),
+                    Cursor = Cursors.Hand
+                };
+
+                var dock = new DockPanel();
+
+                bool isPlainTextItem = item.FileName.StartsWith("Plain Text", StringComparison.OrdinalIgnoreCase) ||
+                    item.FileName == "__BEAMDROP_PLAIN_TEXT__" ||
+                    (!string.IsNullOrEmpty(item.FilePath) && !File.Exists(item.FilePath) && !item.FileName.Contains("."));
+
+                string ext = "";
+                if (!isPlainTextItem)
+                {
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(item.FileName) && item.FileName.IndexOfAny(Path.GetInvalidPathChars()) < 0)
+                        {
+                            ext = Path.GetExtension(item.FileName).ToLowerInvariant();
+                        }
+                    }
+                    catch { ext = ""; }
+                }
+
+                // 1. File Type Icon Badge
+                string iconGlyph;
+                Color iconBg1, iconBg2;
+                if (isPlainTextItem)
+                {
+                    iconGlyph = "TXT";
+                    iconBg1 = Color.FromRgb(58, 228, 204);
+                    iconBg2 = Color.FromRgb(139, 92, 246);
+                }
+                else
+                {
+                    GetFileTypeVisuals(ext, out iconGlyph, out iconBg1, out iconBg2);
+                }
+
+                var iconBadge = new Border
+                {
+                    Width = 42,
+                    Height = 42,
+                    CornerRadius = new CornerRadius(10),
+                    Background = new LinearGradientBrush(iconBg1, iconBg2, new Point(0, 0), new Point(1, 1)),
+                    Margin = new Thickness(0, 0, 12, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                iconBadge.Child = new TextBlock
+                {
+                    Text = iconGlyph,
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                DockPanel.SetDock(iconBadge, Dock.Left);
+                dock.Children.Add(iconBadge);
+
+                // 2. Center Content
+                var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+
+                var nameRow = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+
+                string deviceDisplay = item.DeviceName ?? "Device";
+                if (deviceDisplay.Contains("HONOR") || deviceDisplay.Contains("Android") || deviceDisplay.Contains("Phone") || deviceDisplay.Contains("Galaxy"))
+                    deviceDisplay = "Mobile: " + deviceDisplay;
+                else if (deviceDisplay.Contains("VICTUS") || deviceDisplay.Contains("PC") || deviceDisplay.Contains("Laptop") || deviceDisplay.Contains("Windows"))
+                    deviceDisplay = "PC: " + deviceDisplay;
+                else
+                    deviceDisplay = "Device: " + deviceDisplay;
+
+                var devPill = new Border
+                {
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(Color.FromArgb(_isDarkMode ? (byte)32 : (byte)20, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(75, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B)),
+                    BorderThickness = new Thickness(0.8),
+                    Padding = new Thickness(6, 2, 6, 2),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                devPill.Child = new TextBlock
+                {
+                    Text = deviceDisplay,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(_currentMintAccent)
+                };
+                DockPanel.SetDock(devPill, Dock.Right);
+                nameRow.Children.Add(devPill);
+
+                string displayFileName = item.FileName == "__BEAMDROP_PLAIN_TEXT__" ? "Plain Text Snippet" : item.FileName;
+                var fileNameText = new TextBlock
+                {
+                    Text = displayFileName,
+                    FontSize = 13.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new SolidColorBrush(_currentTextPrimary),
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    ToolTip = item.FilePath,
+                    Margin = new Thickness(0, 0, 8, 0)
+                };
+                nameRow.Children.Add(fileNameText);
+                details.Children.Add(nameRow);
+
+                // Exact Date, Time and File Size Metadata Row
+                var metaRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 8) };
+                string sizeOrType = isPlainTextItem ? string.Format("{0} bytes", item.FileSize) : item.FormattedSize;
+                metaRow.Children.Add(new TextBlock
+                {
+                    Text = string.Format("{0}   \u2022   {1}   \u2022   {2}", item.FormattedDate, item.FormattedExactTime, sizeOrType),
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(_currentTextSecondary)
+                });
+                details.Children.Add(metaRow);
+
+                // Actions Row
+                var actionsRow = new StackPanel { Orientation = Orientation.Horizontal };
+
+                Color primaryPillBg = Color.FromArgb(_isDarkMode ? (byte)36 : (byte)22, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B);
+                Color neutralPillBg = Color.FromArgb(_isDarkMode ? (byte)32 : (byte)20, 128, 128, 128);
+
+                if (isPlainTextItem)
+                {
+                    string plainContent = !string.IsNullOrEmpty(item.FilePath) ? item.FilePath : item.FileName.Replace("Plain Text: ", "");
+                    var copyTextBtn = CreateMiniActionPill("📋 Copy Text", primaryPillBg, _currentMintAccent, () =>
+                    {
+                        try
+                        {
+                            Clipboard.SetText(plainContent);
+                            ShowCompletionToast("Copied to Clipboard!", "Plain text copied to clipboard", plainContent.Length > 30 ? plainContent.Substring(0, 30) + "..." : plainContent, plainContent.Length, null);
+                        }
+                        catch { }
+                    });
+                    actionsRow.Children.Add(copyTextBtn);
+
+                    var viewTextBtn = CreateMiniActionPill("👁 View Text", neutralPillBg, _currentTextPrimary, () =>
+                    {
+                        ShowReceivedPlainTextWindow(item.DeviceName, plainContent);
+                    });
+                    actionsRow.Children.Add(viewTextBtn);
+                }
+                else
+                {
+                    var openBtn = CreateMiniActionPill("Open", primaryPillBg, _currentMintAccent, () =>
+                    {
+                        try
+                        {
+                            if (File.Exists(item.FilePath)) Process.Start(new ProcessStartInfo(item.FilePath) { UseShellExecute = true });
+                            else MessageBox.Show(this, "File no longer exists at:\n" + item.FilePath, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        }
+                        catch (Exception ex) { MessageBox.Show(this, "Could not open file: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error); }
+                    });
+                    actionsRow.Children.Add(openBtn);
+
+                    var revealBtn = CreateMiniActionPill("Show in Folder", neutralPillBg, _currentTextPrimary, () =>
+                    {
+                        try
+                        {
+                            if (File.Exists(item.FilePath)) Process.Start("explorer.exe", string.Format("/select,\"{0}\"", item.FilePath));
+                            else Process.Start("explorer.exe", _downloadDir);
+                        }
+                        catch { }
+                    });
+                    actionsRow.Children.Add(revealBtn);
+
+                    var copyPathBtn = CreateMiniActionPill("Copy Path", neutralPillBg, _currentTextPrimary, () =>
+                    {
+                        try
+                        {
+                            Clipboard.SetText(item.FilePath);
+                            ShowCompletionToast("Copied to Clipboard!", "Full file path copied to clipboard", item.FileName, item.FileSize, item.FilePath);
+                        }
+                        catch { }
+                    });
+                    actionsRow.Children.Add(copyPathBtn);
+                }
+
+                details.Children.Add(actionsRow);
+                dock.Children.Add(details);
+                card.Child = dock;
+
+                card.MouseEnter += (s, e) =>
+                {
+                    card.BorderBrush = new SolidColorBrush(Color.FromArgb(140, _currentMintAccent.R, _currentMintAccent.G, _currentMintAccent.B));
+                    card.Background = new SolidColorBrush(_isDarkMode ? Color.FromArgb(225, 29, 36, 50) : Color.FromRgb(245, 248, 253));
+                };
+                card.MouseLeave += (s, e) =>
+                {
+                    card.BorderBrush = new SolidColorBrush(_currentCardBorder);
+                    card.Background = new SolidColorBrush(_currentCardSurface);
+                };
+
+                card.MouseLeftButtonUp += (s, e) =>
+                {
+                    if (e.ClickCount == 2)
+                    {
+                        if (isPlainTextItem)
+                        {
+                            string plainContent = !string.IsNullOrEmpty(item.FilePath) ? item.FilePath : item.FileName.Replace("Plain Text: ", "");
+                            ShowReceivedPlainTextWindow(item.DeviceName, plainContent);
+                        }
+                        else
+                        {
+                            try { if (File.Exists(item.FilePath)) Process.Start(new ProcessStartInfo(item.FilePath) { UseShellExecute = true }); } catch { }
+                        }
+                    }
+                };
+
+                return card;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static Border CreateMiniActionPill(string label, Color bg, Color fg, Action onClick)
+        {
+            var pill = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(bg),
+                Padding = new Thickness(8, 3, 8, 3),
+                Margin = new Thickness(0, 0, 8, 0),
+                Cursor = Cursors.Hand
+            };
+            pill.Child = new TextBlock
+            {
+                Text = label,
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(fg)
+            };
+            pill.MouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                onClick();
+            };
+            return pill;
+        }
+
+        private static void GetFileTypeVisuals(string ext, out string glyph, out Color c1, out Color c2)
+        {
+            switch (ext)
+            {
+                case ".png":
+                case ".jpg":
+                case ".jpeg":
+                case ".webp":
+                case ".gif":
+                case ".bmp":
+                case ".svg":
+                    glyph = "IMG";
+                    c1 = Color.FromRgb(16, 185, 129);
+                    c2 = Color.FromRgb(59, 130, 246);
+                    break;
+                case ".mp4":
+                case ".mkv":
+                case ".mov":
+                case ".avi":
+                case ".webm":
+                    glyph = "VID";
+                    c1 = Color.FromRgb(139, 92, 246);
+                    c2 = Color.FromRgb(236, 72, 153);
+                    break;
+                case ".mp3":
+                case ".wav":
+                case ".flac":
+                case ".m4a":
+                case ".aac":
+                case ".ogg":
+                    glyph = "AUD";
+                    c1 = Color.FromRgb(244, 63, 94);
+                    c2 = Color.FromRgb(251, 146, 60);
+                    break;
+                case ".pdf":
+                case ".doc":
+                case ".docx":
+                case ".txt":
+                case ".xlsx":
+                case ".pptx":
+                case ".md":
+                    glyph = "DOC";
+                    c1 = Color.FromRgb(59, 130, 246);
+                    c2 = Color.FromRgb(99, 102, 241);
+                    break;
+                case ".zip":
+                case ".rar":
+                case ".7z":
+                case ".tar":
+                case ".gz":
+                    glyph = "ZIP";
+                    c1 = Color.FromRgb(245, 158, 11);
+                    c2 = Color.FromRgb(234, 88, 12);
+                    break;
+                default:
+                    glyph = "FILE";
+                    c1 = Color.FromRgb(58, 228, 204);
+                    c2 = Color.FromRgb(172, 92, 246);
+                    break;
+            }
         }
 
         [STAThread]

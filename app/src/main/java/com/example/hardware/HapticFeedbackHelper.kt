@@ -2,7 +2,6 @@ package com.example.hardware
 
 import android.content.Context
 import android.os.Build
-import android.os.CombinedVibration
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -19,10 +18,49 @@ class HapticFeedbackHelper(private val context: Context) {
     }
 
     /**
+     * Phase 2 escalating low-tick pulse when edgeProgress crosses 0.60 or 0.82.
+     */
+    fun onEdgeThresholdLowTick(intensityScale: Float = 0.7f) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val vib = vibrator
+            if (vib != null && vib.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)) {
+                val effect = VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, intensityScale.coerceIn(0.25f, 1f))
+                    .compose()
+                vib.vibrate(effect)
+                return
+            }
+        }
+        vibrate(18L, (intensityScale * 140).toInt().coerceIn(30, 180))
+    }
+
+    /**
+     * Phase 3 crisp click + thud sensation right at bezel portal crossing.
+     */
+    fun onBezelCrossClickThud() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val vib = vibrator
+            if (vib != null && vib.areAllPrimitivesSupported(
+                    VibrationEffect.Composition.PRIMITIVE_CLICK,
+                    VibrationEffect.Composition.PRIMITIVE_THUD
+                )
+            ) {
+                val effect = VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.85f)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.95f, 22)
+                    .compose()
+                vib.vibrate(effect)
+                return
+            }
+        }
+        onTopContactLocked()
+    }
+
+    /**
      * Subtle pulse as two devices come into proximity
      */
     fun onApproachTick() {
-        vibrate(30, 60)
+        vibrate(28, 60)
     }
 
     /**

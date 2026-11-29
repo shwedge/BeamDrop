@@ -39,6 +39,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,6 +59,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.portal.AnimationLabConfig
+import com.example.portal.EdgeOrientation
 import com.example.ui.theme.ActiveBeamThemeState
 import com.example.ui.theme.CyberBlack
 import com.example.ui.theme.DeepNavy
@@ -108,6 +112,12 @@ fun BeamSettingsView(
     onStopServer: () -> Unit,
     onUpdateDeviceName: (String) -> Unit,
     onAdvancedSettingsChange: (Boolean) -> Unit,
+    labConfig: AnimationLabConfig = AnimationLabConfig(),
+    onUpdateLabConfig: ((AnimationLabConfig) -> AnimationLabConfig) -> Unit = {},
+    onLabTestPairWave: () -> Unit = {},
+    onLabDragScrub: (Float) -> Unit = {},
+    onLabTestSingleTransfer: () -> Unit = {},
+    onLabTestStackTransfer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -472,7 +482,7 @@ fun BeamSettingsView(
                         )
                         Text(
                             text = "• TCP Transfer Port: 8988 (8 MB Socket Buffer / 2 MB Stream Chunk)\n" +
-                                "• UDP Discovery & Swipe Sync Port: 8989\n" +
+                                "• UDP Discovery Port: 8989 • Portal Telemetry Port: 8991\n" +
                                 "• Continuity Web Bridge Port: 8990 (http://$localIpAddress:8990)\n" +
                                 "• Coroutine Priority: URGENT_DISPLAY (100+ Mbps High-Throughput)\n" +
                                 "• Lead Developer: Sajjad Hossain Mridul",
@@ -480,6 +490,120 @@ fun BeamSettingsView(
                             color = TextSecondary,
                             lineHeight = 18.sp
                         )
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // Animation Lab & Optical Shader Calibration Sandbox
+        // ============================================================
+        item {
+            var showLab by remember { mutableStateOf(false) }
+            SettingsSectionCard(title = "Animation Lab & Shader Calibration") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsToggleRow(
+                        label = "Open Optical Sandbox & Live Tuners",
+                        checked = showLab,
+                        onCheckedChange = { showLab = it },
+                        testTag = "settings_lab_expand"
+                    )
+
+                    AnimatedVisibility(visible = showLab) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = onLabTestPairWave,
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SettingsToggleActiveTrack)
+                                ) {
+                                    Text("Pair Wave", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Button(
+                                    onClick = onLabTestSingleTransfer,
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SettingsToggleActiveTrack)
+                                ) {
+                                    Text("Single Beam", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Button(
+                                onClick = onLabTestStackTransfer,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6))
+                            ) {
+                                Text("Test Multi-File Stack Transfer (4 items)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+
+                            Text("Simulate Drag Scrub (${(labConfig.simulatedDragProgress * 100).toInt()}%)", fontSize = 12.sp, color = TextPrimary)
+                            Slider(
+                                value = labConfig.simulatedDragProgress,
+                                onValueChange = onLabDragScrub,
+                                valueRange = 0f..1f,
+                                colors = SliderDefaults.colors(thumbColor = ElectricCyan, activeTrackColor = ElectricCyan)
+                            )
+
+                            Text("Wave Duration: ${labConfig.waveDurationMs} ms", fontSize = 12.sp, color = TextSecondary)
+                            Slider(
+                                value = labConfig.waveDurationMs.toFloat(),
+                                onValueChange = { v -> onUpdateLabConfig { it.copy(waveDurationMs = v.toInt()) } },
+                                valueRange = 300f..1600f
+                            )
+
+                            Text("Refraction Strength: ${String.format("%.3f", labConfig.refractionStrength)}", fontSize = 12.sp, color = TextSecondary)
+                            Slider(
+                                value = labConfig.refractionStrength,
+                                onValueChange = { v -> onUpdateLabConfig { it.copy(refractionStrength = v) } },
+                                valueRange = 0f..0.09f
+                            )
+
+                            Text("Chromatic Split: ${String.format("%.3f", labConfig.chromaticSplit)}", fontSize = 12.sp, color = TextSecondary)
+                            Slider(
+                                value = labConfig.chromaticSplit,
+                                onValueChange = { v -> onUpdateLabConfig { it.copy(chromaticSplit = v) } },
+                                valueRange = 0f..0.04f
+                            )
+
+                            Text("Edge Bloom Intensity: ${String.format("%.2f", labConfig.edgeBloomIntensity)}", fontSize = 12.sp, color = TextSecondary)
+                            Slider(
+                                value = labConfig.edgeBloomIntensity,
+                                onValueChange = { v -> onUpdateLabConfig { it.copy(edgeBloomIntensity = v) } },
+                                valueRange = 0f..1.5f
+                            )
+
+                            Text("Spring Stiffness: ${labConfig.springStiffness.toInt()} | Damping: ${labConfig.springDamping.toInt()}", fontSize = 12.sp, color = TextSecondary)
+                            Slider(
+                                value = labConfig.springStiffness,
+                                onValueChange = { v -> onUpdateLabConfig { it.copy(springStiffness = v) } },
+                                valueRange = 100f..500f
+                            )
+                            Slider(
+                                value = labConfig.springDamping,
+                                onValueChange = { v -> onUpdateLabConfig { it.copy(springDamping = v) } },
+                                valueRange = 8f..48f
+                            )
+
+                            SettingsToggleRow(
+                                label = "Edge: Phone Left <-> PC Right",
+                                checked = labConfig.edgeOrientation == EdgeOrientation.PHONE_LEFT_PC_RIGHT,
+                                onCheckedChange = { leftPcRight ->
+                                    onUpdateLabConfig {
+                                        it.copy(edgeOrientation = if (leftPcRight) EdgeOrientation.PHONE_LEFT_PC_RIGHT else EdgeOrientation.PHONE_RIGHT_PC_LEFT)
+                                    }
+                                },
+                                testTag = "settings_lab_edge_orientation"
+                            )
+
+                            SettingsToggleRow(
+                                label = "Real-Time FPS & Frame-Time HUD",
+                                checked = labConfig.debugHudEnabled,
+                                onCheckedChange = { enabled -> onUpdateLabConfig { it.copy(debugHudEnabled = enabled) } },
+                                testTag = "settings_lab_fps_hud"
+                            )
+                        }
                     }
                 }
             }

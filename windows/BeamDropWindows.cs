@@ -19,6 +19,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Media3D;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Windows.Interop;
@@ -1699,7 +1700,12 @@ namespace BeamDropWindows
         private double _transferProgress = 0.0;
         private double _transferSpeedMbps = 0.0;
         private double _lastPeerDiscoveredTime = -10.0;
+        private double _lastPairIgniteSec = -10.0;
         private readonly SharedAuraPathState _auraPathState = new SharedAuraPathState();
+        private readonly AnimationLabConfig _labConfig = new AnimationLabConfig();
+        private DesktopPortalOverlayWindow _desktopPortalOverlay;
+        private PortalTelemetrySideChannel _telemetryChannel;
+        private AnimationLabWindow _labWindow;
 
         // Unified Apple Liquid Glass (iOS 26 / macOS Tahoe) Neutral Palette
         private static readonly Color BgDark = Color.FromRgb(10, 13, 18);           // #0A0D12
@@ -1945,10 +1951,102 @@ namespace BeamDropWindows
                 menu.MenuItems.Add("Open BeamDrop", (s, e) => { Show(); WindowState = WindowState.Normal; Activate(); });
                 menu.MenuItems.Add("Open Downloads Folder", (s, e) => { if (Directory.Exists(_downloadDir)) Process.Start("explorer.exe", _downloadDir); });
                 menu.MenuItems.Add("-");
-                menu.MenuItems.Add("Exit BeamDrop", (s, e) => { if (_trayIcon != null) _trayIcon.Visible = false; Application.Current.Shutdown(); });
+                menu.MenuItems.Add("Exit BeamDrop", (s, e) => { CloseDesktopPortalOverlay(); if (_trayIcon != null) _trayIcon.Visible = false; Application.Current.Shutdown(); });
                 _trayIcon.ContextMenu = menu;
             }
             catch { }
+        }
+
+        private DesktopPortalOverlayWindow EnsureDesktopPortalOverlay()
+        {
+            if (_desktopPortalOverlay == null)
+            {
+                _desktopPortalOverlay = new DesktopPortalOverlayWindow(
+                    () => _labConfig,
+                    () =>
+                    {
+                        try
+                        {
+                            return new Point(Left + ActualWidth * 0.5, Top + ActualHeight * 0.5);
+                        }
+                        catch
+                        {
+                            return new Point(SystemParameters.PrimaryScreenWidth * 0.5, SystemParameters.PrimaryScreenHeight * 0.5);
+                        }
+                    });
+            }
+            return _desktopPortalOverlay;
+        }
+
+        private void OpenAnimationLabWindow()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    var overlay = EnsureDesktopPortalOverlay();
+                    if (_labWindow == null || !_labWindow.IsLoaded)
+                    {
+                        _labWindow = new AnimationLabWindow(_labConfig, overlay)
+                        {
+                            Owner = this
+                        };
+                        _labWindow.Closed += (s, e) => _labWindow = null;
+                        _labWindow.Show();
+                    }
+                    else
+                    {
+                        _labWindow.Activate();
+                    }
+                }
+                catch { }
+            }));
+        }
+
+        private void CloseDesktopPortalOverlay()
+        {
+            try
+            {
+                if (_labWindow != null)
+                {
+                    _labWindow.Close();
+                    _labWindow = null;
+                }
+            }
+            catch { }
+            try
+            {
+                if (_telemetryChannel != null)
+                {
+                    _telemetryChannel.Dispose();
+                    _telemetryChannel = null;
+                }
+            }
+            catch { }
+            try
+            {
+                if (_desktopPortalOverlay != null)
+                {
+                    _desktopPortalOverlay.Close();
+                    _desktopPortalOverlay = null;
+                }
+            }
+            catch { }
+        }
+
+        private void TriggerLocalPairIgnite(string peerName)
+        {
+            double now = _animClock.Elapsed.TotalSeconds;
+            if ((now - _lastPairIgniteSec) < 3.0) return;
+            _lastPairIgniteSec = now;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    EnsureDesktopPortalOverlay().TriggerPairWave(_labConfig.EdgeSide, 0.5, 25);
+                }
+                catch { }
+            }));
         }
 
         protected override void OnStateChanged(EventArgs e)
@@ -1967,6 +2065,7 @@ namespace BeamDropWindows
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
+            CloseDesktopPortalOverlay();
             if (_trayIcon != null)
             {
                 _trayIcon.Visible = false;
@@ -2199,7 +2298,19 @@ namespace BeamDropWindows
             FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI");
             AllowDrop = true;
             Drop += OnWindowFileDrop;
-            KeyDown += (s, e) => { if (e.Key == Key.Escape && _isHistoryOpen) { CloseHistoryDrawer(); e.Handled = true; } };
+            KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Escape && _isHistoryOpen)
+                {
+                    CloseHistoryDrawer();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.B && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift))
+                {
+                    OpenAnimationLabWindow();
+                    e.Handled = true;
+                }
+            };
 
             BuildUserInterface();
             SwitchTab(0);
@@ -2773,6 +2884,22 @@ namespace BeamDropWindows
             AddSettingsThemeModeRow(generalRows);
             AddSettingsToggleRow(generalRows, "60fps Fluid Aura Ripple & Particle Stream", _animationsEnabled, val => { _animationsEnabled = val; _settings.AnimationsEnabled = val; _settings.Save(); });
             AddSettingsToggleRow(generalRows, "Discreet Self-Dismissing Progress Indicator", _autoFinishEnabled, val => { _autoFinishEnabled = val; _settings.AutoFinishEnabled = val; _settings.Save(); });
+
+            var labBtn = new Button
+            {
+                Content = "Open Animation Lab & Shader Sandbox (Ctrl+Shift+B)",
+                Margin = new Thickness(0, 8, 0, 2),
+                Padding = new Thickness(14, 9, 14, 9),
+                Background = new SolidColorBrush(Color.FromArgb(40, 10, 132, 255)),
+                Foreground = new SolidColorBrush(_currentMintAccent),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(120, 10, 132, 255)),
+                BorderThickness = new Thickness(1),
+                FontWeight = FontWeights.SemiBold,
+                Cursor = Cursors.Hand
+            };
+            labBtn.Click += (s, e) => OpenAnimationLabWindow();
+            generalRows.Children.Add(labBtn);
+
             stack.Children.Add(generalCard);
 
             // 2. Storage & Downloads Card
@@ -2787,7 +2914,8 @@ namespace BeamDropWindows
             var netCard = CreateSettingsSectionCard("Device & Network Discovery", out netRows);
             AddSettingsDeviceNameRow(netRows, "Device name", _deviceName);
             AddSettingsBadgeRow(netRows, "Local IPv4", _localIp + " (" + "#" + (_localIp.Split('.').LastOrDefault() ?? "100") + ")");
-            AddSettingsBadgeRow(netRows, "Port", TCP_PORT + " (TCP) / " + UDP_PORT + " (UDP)");
+            AddSettingsBadgeRow(netRows, "Port", TCP_PORT + " (TCP) / " + UDP_PORT + " & " + PortalTelemetrySideChannel.TELEMETRY_PORT + " (UDP)");
+            AddSettingsButtonRow(netRows, "Windows Firewall (LAN Portal & Transfer)", "Allow 8988/8989/8991", () => EnsureWindowsFirewallRules(true));
             AddSettingsBadgeRow(netRows, "Device Presence Timeout", "Auto-removes devices after leaving Wi-Fi");
             stack.Children.Add(netCard);
 
@@ -3993,8 +4121,27 @@ namespace BeamDropWindows
             _auraPathState.SpeedMbps = 0.0;
             _auraPathState.IsOutgoing = true;
             BroadcastAuraPathSync(peer.Ip, "START");
+            string firstSendFileName = Path.GetFileName(files[0]);
+            if (_telemetryChannel != null)
+            {
+                var commitPkt = new PortalTelemetryPacket
+                {
+                    Type = "TRANSFER_COMMIT",
+                    SessionId = sessionId,
+                    TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                    EdgeSide = _labConfig.EdgeSide,
+                    TransferId = sessionId,
+                    TriggerAtMs = PortalTelemetrySideChannel.UnixNowMs() + _telemetryChannel.GetClockOffsetMs(peer.Ip) + 25L,
+                    YNorm = 0.5,
+                    VelocityXNorm = 1.65,
+                    VelocityYNorm = 0.0,
+                    FileName = firstSendFileName,
+                    ItemCount = files.Count
+                };
+                _telemetryChannel.SendUnicast(commitPkt, peer.Ip);
+            }
 
-            ShowTransferOverlay("Beaming to " + peer.Name, Path.GetFileName(files[0]), 0.0, 0.0);
+            ShowTransferOverlay("Beaming to " + peer.Name, firstSendFileName, 0.0, 0.0);
 
             bool transferSuccessful = false;
             try
@@ -4133,6 +4280,18 @@ namespace BeamDropWindows
                 _auraPathState.MigrationProgress = 1.0;
                 _auraPathState.IsActive = false;
                 BroadcastAuraPathSync(peer.Ip, "COMPLETED");
+                if (_telemetryChannel != null)
+                {
+                    _telemetryChannel.SendUnicast(new PortalTelemetryPacket
+                    {
+                        Type = "TRANSFER_COMPLETE",
+                        SessionId = sessionId,
+                        TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                        EdgeSide = _labConfig.EdgeSide,
+                        TransferId = sessionId,
+                        Progress = 1.0
+                    }, peer.Ip);
+                }
 
                 ClearStagedSelection();
                 string firstFile = files.FirstOrDefault();
@@ -4384,9 +4543,60 @@ namespace BeamDropWindows
         // =====================================================================
         // NETWORKING: Unified TCP 8988 + UDP 8989 Beacon + mDNS + Subnet Probe
         // =====================================================================
+        private static void EnsureWindowsFirewallRules(bool promptElevation)
+        {
+            Task.Run(() =>
+            {
+                try
+                {
+                    var chk = new ProcessStartInfo("netsh", "advfirewall firewall show rule name=\"BeamDrop Continuity UDP 8991\"")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    };
+                    bool hasRule = false;
+                    using (var proc = Process.Start(chk))
+                    {
+                        if (proc != null)
+                        {
+                            proc.WaitForExit(2000);
+                            hasRule = (proc.ExitCode == 0);
+                        }
+                    }
+                    if (hasRule) return;
+
+                    string cmdArgs = "/c " +
+                        "netsh advfirewall firewall add rule name=\"BeamDrop Continuity TCP 8988\" dir=in action=allow protocol=TCP localport=8988 profile=any & " +
+                        "netsh advfirewall firewall add rule name=\"BeamDrop Continuity UDP 8989\" dir=in action=allow protocol=UDP localport=8989 profile=any & " +
+                        "netsh advfirewall firewall add rule name=\"BeamDrop Continuity UDP 8991\" dir=in action=allow protocol=UDP localport=8991 profile=any";
+
+                    var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+                    var principal = new System.Security.Principal.WindowsPrincipal(identity);
+                    bool isAdmin = principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+                    if (!isAdmin && !promptElevation) return;
+
+                    var addPsi = new ProcessStartInfo("cmd.exe", cmdArgs)
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = !isAdmin,
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    };
+                    if (!isAdmin && promptElevation) addPsi.Verb = "runas";
+                    using (var addProc = Process.Start(addPsi))
+                    {
+                        if (addProc != null) addProc.WaitForExit(4000);
+                    }
+                }
+                catch { }
+            });
+        }
+
         private void StartNetworkEngines()
         {
             var token = _cts.Token;
+            EnsureWindowsFirewallRules(false);
+            _telemetryChannel = new PortalTelemetrySideChannel(() => _localIp, HandleIncomingTelemetryPacket);
+            _telemetryChannel.Start();
             Task.Run(() => RunTcpServerLoopAsync(token), token);
             Task.Run(() => RunUdpBeaconListenerAsync(token), token);
             Task.Run(() => RunUdpBeaconBroadcasterAsync(token), token);
@@ -4661,6 +4871,7 @@ namespace BeamDropWindows
                                             double mbps = (totalReceived / (1024.0 * 1024.0)) / elapsed;
                                             double prog = totalBytes > 0 ? (double)totalReceived / totalBytes : 1.0;
                                             UpdateTransferOverlay(fileName, prog, mbps);
+                                            if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferProgress(prog);
                                         }
                                     }
 
@@ -4700,6 +4911,7 @@ namespace BeamDropWindows
                                 return;
                             }
 
+                            if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferComplete();
                             byte[] ack = Encoding.UTF8.GetBytes("OK\n");
                             await stream.WriteAsync(ack, 0, ack.Length, sessionToken);
                             await stream.FlushAsync(sessionToken);
@@ -4863,6 +5075,7 @@ namespace BeamDropWindows
                                     }
                                 }
                             }
+
                         }
                         catch (SocketException)
                         {
@@ -4907,6 +5120,71 @@ namespace BeamDropWindows
                 }
                 catch { }
             });
+        }
+
+        private void HandleIncomingTelemetryPacket(PortalTelemetryPacket pkt)
+        {
+            if (pkt == null || !_animationsEnabled) return;
+            long nowLocal = PortalTelemetrySideChannel.UnixNowMs();
+            if (pkt.Type == "PAIR_WAVE")
+            {
+                long targetLocal = _telemetryChannel != null
+                    ? _telemetryChannel.ToLocalScheduledTimeMs(pkt.TriggerAtMs, pkt.SenderIp)
+                    : nowLocal;
+                int delayMs = (int)Math.Max(0, Math.Min(250, targetLocal - nowLocal));
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { EnsureDesktopPortalOverlay().TriggerPairWave(pkt.EdgeSide, pkt.OriginYNorm, delayMs); } catch { }
+                }));
+            }
+            else if (pkt.Type == "DRAG_START")
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { EnsureDesktopPortalOverlay().HandleDragStart(pkt); } catch { }
+                }));
+            }
+            else if (pkt.Type == "DRAG_UPDATE")
+            {
+                if (pkt.EdgeProgress > 0.015 || pkt.CrossProgress > 0.015)
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        try { EnsureDesktopPortalOverlay().HandleDragUpdate(pkt.TransferId, pkt.EdgeSide, pkt.YNorm, pkt.EdgeProgress, pkt.CrossProgress); } catch { }
+                    }));
+                }
+            }
+            else if (pkt.Type == "DRAG_CANCEL")
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleDragCancel(); } catch { }
+                }));
+            }
+            else if (pkt.Type == "TRANSFER_COMMIT")
+            {
+                long targetLocal = _telemetryChannel != null
+                    ? _telemetryChannel.ToLocalScheduledTimeMs(pkt.TriggerAtMs, pkt.SenderIp)
+                    : nowLocal;
+                int delayMs = (int)Math.Max(0, Math.Min(250, targetLocal - nowLocal));
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        EnsureDesktopPortalOverlay().HandleTransferCommit(
+                            pkt.TransferId, pkt.EdgeSide, pkt.YNorm, pkt.VelocityXNorm, pkt.VelocityYNorm, delayMs, true);
+                    }
+                    catch { }
+                }));
+            }
+            else if (pkt.Type == "TRANSFER_PROGRESS")
+            {
+                if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferProgress(pkt.Progress);
+            }
+            else if (pkt.Type == "TRANSFER_COMPLETE")
+            {
+                if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferComplete();
+            }
         }
 
         private void SendUnicastBeaconReply(string targetIp)
@@ -5190,12 +5468,14 @@ namespace BeamDropWindows
         {
             if (string.IsNullOrEmpty(ip) || ip == _localIp || ip == "127.0.0.1") return;
             bool isNewOrUpdated = false;
+            bool isBrandNewPeer = false;
             double nowSec = _animClock.Elapsed.TotalSeconds;
 
             _peers.AddOrUpdate(ip,
                 ipKey =>
                 {
                     isNewOrUpdated = true;
+                    isBrandNewPeer = true;
                     _lastPeerDiscoveredTime = nowSec;
                     return new PeerNode
                     {
@@ -5222,6 +5502,25 @@ namespace BeamDropWindows
             if (isNewOrUpdated)
             {
                 RefreshPeersListUi();
+            }
+            if (isBrandNewPeer)
+            {
+                if (_telemetryChannel != null)
+                {
+                    string pairSid = "pair_" + (DateTime.Now.Ticks % 100000);
+                    _telemetryChannel.RunClockCalibration(ip, pairSid, _labConfig.EdgeSide);
+                    long scheduledTrigger = PortalTelemetrySideChannel.UnixNowMs() + _telemetryChannel.GetClockOffsetMs(ip) + 25L;
+                    _telemetryChannel.SendUnicast(new PortalTelemetryPacket
+                    {
+                        Type = "PAIR_WAVE",
+                        SessionId = pairSid,
+                        TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                        EdgeSide = _labConfig.EdgeSide,
+                        TriggerAtMs = scheduledTrigger,
+                        OriginYNorm = 0.5
+                    }, ip);
+                }
+                TriggerLocalPairIgnite(name);
             }
         }
         private static string ReadUtf8Line(Stream stream)

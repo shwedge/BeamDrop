@@ -1,0 +1,17 @@
+# Treat compiled binaries, archives, certificates, shaders, and images as binary in Git diffs
+*.zip binary
+*.exe binary
+*.msi binary
+*.apk binary
+*.aab binary
+*.ps binary
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.cer binary
+*.pfx binary
+*.key binary
+*.jks binary
+*.keystore binary

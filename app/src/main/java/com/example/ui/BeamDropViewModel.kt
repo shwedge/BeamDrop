@@ -24,6 +24,9 @@ import androidx.compose.ui.geometry.Offset
 import com.example.model.AuraPathState
 import com.example.model.BeamPeer
 import com.example.model.DeviceType
+import com.example.model.EdgePortalState
+import com.example.model.PortalEdge
+import com.example.model.PortalPhase
 import com.example.model.SharableItem
 import com.example.model.ShareCategory
 import com.example.model.QueuedTransfer
@@ -33,6 +36,12 @@ import com.example.model.TransferState
 import com.example.model.BeamTab
 import com.example.p2p.WifiDirectConnectionState
 import com.example.p2p.WifiDirectManager
+import com.example.portal.AnimationLabConfig
+import com.example.portal.EdgeOrientation
+import com.example.portal.PortalTelemetryClient
+import com.example.portal.PortalTelemetryPacket
+import com.example.portal.TelemetryType
+import com.example.portal.ThumbnailPreCacheHelper
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -226,6 +235,20 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
     private val _auraPathState = MutableStateFlow(AuraPathState())
     val auraPathState: StateFlow<AuraPathState> = _auraPathState.asStateFlow()
 
+    // Synchronized 60-120fps Edge-Portal & Prismatic Refraction animation state
+    private val _edgePortalState = MutableStateFlow(EdgePortalState())
+    val edgePortalState: StateFlow<EdgePortalState> = _edgePortalState.asStateFlow()
+
+    private val _labConfig = MutableStateFlow(AnimationLabConfig())
+    val labConfig: StateFlow<AnimationLabConfig> = _labConfig.asStateFlow()
+
+    private val telemetryClient = PortalTelemetryClient { discoveryManager.localIpAddress.value }
+    private var currentDragTransferId: String = ""
+    private var currentPreCachedThumbBase64: String = ""
+
+    private val seenPairedPeerIps = ConcurrentHashMap.newKeySet<String>()
+    private var portalResetJob: Job? = null
+
     private var measuredSourceButtonOffset: Offset? = null
     private val measuredTargetPeerOffsets = ConcurrentHashMap<String, Offset>()
     private var pendingTargetPeer: BeamPeer? = null
@@ -247,12 +270,14 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
         // Start Real Wi-Fi discovery & Wi-Fi Direct P2P
         discoveryManager.start()
         wifiDirectManager.start()
+        telemetryClient.start()
         startRealTransferServer()
         webShareServer.start()
         observeNetworkPeers()
         observeWifiDirectPeers()
         observeNfcDiscoveryEvents()
         observeRemoteAuraPathSync()
+        observeRemotePortalSync()
 
         // Load real media and sensors
         loadDeviceMedia()
@@ -292,6 +317,512 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                         targetDeviceOffset = targetOffset
                     )
                 }
+            }
+        }
+    }
+
+    private fun observeRemotePortalSync() {
+        // Legacy UDP 8989 fallback listener
+        viewModelScope.launch {
+            discoveryManager.remotePortalState.collect { remotePortal ->
+                if (remotePortal == null) return@collect
+                when (remotePortal.phase) {
+                    PortalPhase.PAIR_IGNITE -> {
+                        portalResetJob?.cancel()
+                        _edgePortalState.value = remotePortal.copy(isOutgoing = false)
+                        portalResetJob = viewModelScope.launch {
+                            delay(1350L)
+                            if (_edgePortalState.value.phase == PortalPhase.PAIR_IGNITE) {
+                                _edgePortalState.value = EdgePortalState()
+                            }
+                        }
+                    }
+                    PortalPhase.DRAG_EDGE,
+                    PortalPhase.TRANSFERRING -> {
+                        portalResetJob?.cancel()
+                        _edgePortalState.value = remotePortal.copy(isOutgoing = false)
+                        portalResetJob = viewModelScope.launch {
+                            delay(2400L)
+                            if (_edgePortalState.value.phase == PortalPhase.DRAG_EDGE) {
+                                _edgePortalState.value = EdgePortalState()
+                            }
+                        }
+                    }
+                    PortalPhase.DRAG_CANCEL -> {
+                        portalResetJob?.cancel()
+                        if (_edgePortalState.value.phase == PortalPhase.DRAG_EDGE) {
+                            _edgePortalState.value = EdgePortalState()
+                        }
+                    }
+                    PortalPhase.BEZEL_CROSS -> {
+                        portalResetJob?.cancel()
+                        _edgePortalState.value = remotePortal.copy(isOutgoing = false)
+                        haptics.onBezelCrossClickThud()
+                        portalResetJob = viewModelScope.launch {
+                            delay(1650L)
+                            if (_edgePortalState.value.phase == PortalPhase.BEZEL_CROSS) {
+                                _edgePortalState.value = EdgePortalState()
+                            }
+                        }
+                    }
+                    PortalPhase.COMPLETED,
+                    PortalPhase.IDLE -> {
+                        portalResetJob?.cancel()
+                        _edgePortalState.value = EdgePortalState()
+                    }
+                }
+            }
+        }
+
+        // Dedicated UDP 8991 Control & Telemetry Side-Channel with NTP-synced timing
+        viewModelScope.launch {
+            telemetryClient.incomingEvents.collect { pkt ->
+                val edge = if (pkt.edgeSide.contains("PC_RIGHT", ignoreCase = true)) {
+                    PortalEdge.LEFT
+                } else {
+                    PortalEdge.RIGHT
+                }
+                val delayMs = (telemetryClient.clockEstimator.toLocalScheduledTimeMs(pkt.triggerAtMs, pkt.senderIp) - System.currentTimeMillis()).coerceIn(0L, 250L)
+                when (pkt.type) {
+                    TelemetryType.PAIR_WAVE -> {
+                        portalResetJob?.cancel()
+                        _edgePortalState.value = EdgePortalState(
+                            isActive = true,
+                            phase = PortalPhase.PAIR_IGNITE,
+                            edge = edge,
+                            normalizedY = pkt.originYNorm,
+                            dragProgress = 1f,
+                            sessionId = pkt.sessionId,
+                            isOutgoing = false,
+                            timestampMs = System.currentTimeMillis(),
+                            scheduledDelayMs = delayMs
+                        )
+                        portalResetJob = viewModelScope.launch {
+                            delay(1350L)
+                            if (_edgePortalState.value.phase == PortalPhase.PAIR_IGNITE) {
+                                _edgePortalState.value = EdgePortalState()
+                            }
+                        }
+                    }
+                    TelemetryType.DRAG_START,
+                    TelemetryType.DRAG_UPDATE -> {
+                        val prog = maxOf(pkt.edgeProgress, pkt.crossProgress)
+                        if (prog > 0.015f || pkt.type == TelemetryType.DRAG_START) {
+                            portalResetJob?.cancel()
+                            _edgePortalState.value = EdgePortalState(
+                                isActive = true,
+                                phase = PortalPhase.DRAG_EDGE,
+                                edge = edge,
+                                normalizedY = pkt.yNorm,
+                                dragProgress = prog.coerceAtLeast(0.08f),
+                                fileName = pkt.fileName.ifBlank { _edgePortalState.value.fileName },
+                                fileCategory = pkt.fileType.ifBlank { _edgePortalState.value.fileCategory },
+                                itemCount = pkt.itemCount,
+                                thumbBase64 = pkt.thumbBase64Webp.ifBlank { _edgePortalState.value.thumbBase64 },
+                                sessionId = pkt.transferId.ifBlank { pkt.sessionId },
+                                isOutgoing = false,
+                                timestampMs = System.currentTimeMillis()
+                            )
+                        }
+                    }
+                    TelemetryType.DRAG_CANCEL -> {
+                        portalResetJob?.cancel()
+                        if (_edgePortalState.value.phase == PortalPhase.DRAG_EDGE) {
+                            _edgePortalState.value = EdgePortalState()
+                        }
+                    }
+                    TelemetryType.TRANSFER_COMMIT -> {
+                        portalResetJob?.cancel()
+                        val prev = _edgePortalState.value
+                        _edgePortalState.value = EdgePortalState(
+                            isActive = true,
+                            phase = PortalPhase.BEZEL_CROSS,
+                            edge = edge,
+                            normalizedY = pkt.yNorm,
+                            dragProgress = 1f,
+                            velocity = pkt.velocityXNorm,
+                            fileName = pkt.fileName.ifBlank { prev.fileName },
+                            fileCategory = prev.fileCategory,
+                            itemCount = if (pkt.itemCount > 1) pkt.itemCount else prev.itemCount,
+                            thumbBase64 = prev.thumbBase64,
+                            sourceDeviceName = "Windows PC",
+                            sessionId = pkt.transferId.ifBlank { "rx_${System.currentTimeMillis() % 10000}" },
+                            isOutgoing = false,
+                            timestampMs = System.currentTimeMillis(),
+                            scheduledDelayMs = delayMs
+                        )
+                        haptics.onBezelCrossClickThud()
+                        portalResetJob = viewModelScope.launch {
+                            delay(1650L)
+                            if (_edgePortalState.value.phase == PortalPhase.BEZEL_CROSS) {
+                                _edgePortalState.value = EdgePortalState()
+                            }
+                        }
+                    }
+                    TelemetryType.TRANSFER_PROGRESS -> {
+                        if (_edgePortalState.value.isActive) {
+                            _edgePortalState.value = _edgePortalState.value.copy(bulkProgress = pkt.progress)
+                        }
+                    }
+                    TelemetryType.TRANSFER_COMPLETE -> {
+                        if (_edgePortalState.value.isActive) {
+                            _edgePortalState.value = _edgePortalState.value.copy(bulkProgress = 1f)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    fun triggerPairIgnite(peer: BeamPeer? = null) {
+        val sessionId = "pair_${UUID.randomUUID().toString().take(6)}"
+        val edgeSide = _labConfig.value.edgeOrientation.wireValue
+        peer?.ipAddress?.takeIf { it.isNotBlank() }?.let { ip ->
+            telemetryClient.runClockCalibration(ip, sessionId, edgeSide)
+            val scheduledAt = telemetryClient.clockEstimator.scheduledTriggerTimeMs(ip, 25L)
+            telemetryClient.sendImmediate(
+                PortalTelemetryPacket(
+                    type = TelemetryType.PAIR_WAVE,
+                    sessionId = sessionId,
+                    edgeSide = edgeSide,
+                    triggerAtMs = scheduledAt,
+                    originYNorm = 0.5f
+                ),
+                ip,
+                redundantBurst = true
+            )
+        }
+
+        val state = EdgePortalState(
+            isActive = true,
+            phase = PortalPhase.PAIR_IGNITE,
+            edge = if (_labConfig.value.edgeOrientation == EdgeOrientation.PHONE_LEFT_PC_RIGHT) PortalEdge.RIGHT else PortalEdge.LEFT,
+            normalizedY = 0.5f,
+            dragProgress = 1f,
+            sourceDeviceName = deviceName,
+            targetDeviceName = peer?.name ?: "Nearby Device",
+            sessionId = sessionId,
+            isOutgoing = true,
+            timestampMs = System.currentTimeMillis()
+        )
+        portalResetJob?.cancel()
+        _edgePortalState.value = state
+        discoveryManager.broadcastPortalSync(state, peer?.ipAddress)
+        portalResetJob = viewModelScope.launch {
+            delay(1350L)
+            if (_edgePortalState.value.sessionId == sessionId && _edgePortalState.value.phase == PortalPhase.PAIR_IGNITE) {
+                _edgePortalState.value = EdgePortalState()
+            }
+        }
+    }
+
+    fun startDragPreCache(edge: PortalEdge, normalizedY: Float, peer: BeamPeer? = null) {
+        val selected = _mediaItems.value.filter { it.isSelected }
+        if (selected.isEmpty()) return
+        val first = selected.first()
+        val targetPeer = peer ?: pendingTargetPeer ?: _nearbyPeers.value.firstOrNull()
+        val transferId = "drag_${UUID.randomUUID().toString().take(6)}"
+        currentDragTransferId = transferId
+        currentPreCachedThumbBase64 = ""
+        val edgeSide = if (edge == PortalEdge.RIGHT) EdgeOrientation.PHONE_LEFT_PC_RIGHT.wireValue else EdgeOrientation.PHONE_RIGHT_PC_LEFT.wireValue
+
+        viewModelScope.launch {
+            val thumb = ThumbnailPreCacheHelper.generateUnder12Kb(getApplication(), first)
+            currentPreCachedThumbBase64 = thumb.base64Payload
+            targetPeer?.ipAddress?.let { ip ->
+                telemetryClient.sendImmediate(
+                    PortalTelemetryPacket(
+                        type = TelemetryType.DRAG_START,
+                        sessionId = transferId,
+                        edgeSide = edgeSide,
+                        transferId = transferId,
+                        yNorm = normalizedY.coerceIn(0.05f, 0.95f),
+                        fileName = first.title.take(56),
+                        fileType = first.category.name,
+                        itemCount = selected.size,
+                        aspectRatio = thumb.aspectRatio,
+                        thumbWidth = thumb.width,
+                        thumbHeight = thumb.height,
+                        thumbBase64Webp = thumb.base64Payload
+                    ),
+                    ip,
+                    redundantBurst = true
+                )
+            }
+        }
+    }
+
+    fun updateDragEdgePortal(
+        edge: PortalEdge,
+        normalizedY: Float,
+        proximity: Float,
+        peer: BeamPeer? = null,
+        crossProgress: Float = 0f,
+        velocityXNorm: Float = 0f,
+        velocityYNorm: Float = 0f
+    ) {
+        val selected = _mediaItems.value.filter { it.isSelected }
+        if (selected.isEmpty()) return
+        val clampedY = normalizedY.coerceIn(0.05f, 0.95f)
+        val clampedProx = proximity.coerceIn(0.02f, 1f)
+        val targetPeer = peer ?: pendingTargetPeer ?: _nearbyPeers.value.firstOrNull()
+        val cur = _edgePortalState.value
+        val sessionId = currentDragTransferId.ifBlank {
+            if (cur.isActive && cur.phase == PortalPhase.DRAG_EDGE && cur.sessionId.isNotBlank()) cur.sessionId
+            else "drag_${UUID.randomUUID().toString().take(6)}".also { currentDragTransferId = it }
+        }
+        val first = selected.first()
+        val edgeSide = if (edge == PortalEdge.RIGHT) EdgeOrientation.PHONE_LEFT_PC_RIGHT.wireValue else EdgeOrientation.PHONE_RIGHT_PC_LEFT.wireValue
+
+        val next = EdgePortalState(
+            isActive = true,
+            phase = PortalPhase.DRAG_EDGE,
+            edge = edge,
+            normalizedY = clampedY,
+            dragProgress = clampedProx,
+            fileName = first.title,
+            fileCategory = first.category.name,
+            previewUri = first.uri,
+            sourceDeviceName = deviceName,
+            targetDeviceName = targetPeer?.name ?: "Nearby Receiver",
+            sessionId = sessionId,
+            isOutgoing = true,
+            timestampMs = System.currentTimeMillis(),
+            itemCount = selected.size,
+            thumbBase64 = currentPreCachedThumbBase64.ifBlank { null }
+        )
+        portalResetJob?.cancel()
+        _edgePortalState.value = next
+
+        telemetryClient.offerDragUpdate(
+            PortalTelemetryPacket(
+                type = TelemetryType.DRAG_UPDATE,
+                sessionId = sessionId,
+                edgeSide = edgeSide,
+                transferId = sessionId,
+                yNorm = clampedY,
+                edgeProgress = clampedProx,
+                crossProgress = crossProgress.coerceIn(0f, 1f),
+                velocityXNorm = velocityXNorm,
+                velocityYNorm = velocityYNorm
+            ),
+            targetPeer?.ipAddress
+        )
+    }
+
+    fun triggerEdgeThresholdHaptic(intensityScale: Float) {
+        haptics.onEdgeThresholdLowTick(intensityScale)
+    }
+
+    fun cancelDragEdgePortal(peer: BeamPeer? = null) {
+        val targetPeer = peer ?: pendingTargetPeer ?: _nearbyPeers.value.firstOrNull()
+        val prev = _edgePortalState.value
+        val txId = currentDragTransferId.ifBlank { prev.sessionId }
+        currentDragTransferId = ""
+        portalResetJob?.cancel()
+        _edgePortalState.value = EdgePortalState()
+        if (prev.isActive && prev.phase == PortalPhase.DRAG_EDGE) {
+            telemetryClient.sendImmediate(
+                PortalTelemetryPacket(
+                    type = TelemetryType.DRAG_CANCEL,
+                    sessionId = txId,
+                    edgeSide = _labConfig.value.edgeOrientation.wireValue,
+                    transferId = txId
+                ),
+                targetPeer?.ipAddress,
+                redundantBurst = true
+            )
+            discoveryManager.broadcastPortalSync(
+                prev.copy(isActive = false, phase = PortalPhase.DRAG_CANCEL, dragProgress = 0f),
+                targetPeer?.ipAddress
+            )
+        }
+    }
+
+    fun triggerBezelCrossSend(
+        edge: PortalEdge,
+        normalizedY: Float,
+        velocity: Float = 1f,
+        peer: BeamPeer? = null,
+        velocityYNorm: Float = 0f
+    ) {
+        val selected = _mediaItems.value.filter { it.isSelected }
+        if (selected.isEmpty()) return
+        val targetPeer = peer ?: pendingTargetPeer ?: _nearbyPeers.value.firstOrNull()
+        val first = selected.first()
+        val clampedY = normalizedY.coerceIn(0.05f, 0.95f)
+        val sessionId = currentDragTransferId.ifBlank { "cross_${UUID.randomUUID().toString().take(6)}" }
+        currentDragTransferId = ""
+        val edgeSide = if (edge == PortalEdge.RIGHT) EdgeOrientation.PHONE_LEFT_PC_RIGHT.wireValue else EdgeOrientation.PHONE_RIGHT_PC_LEFT.wireValue
+        val triggerAt = telemetryClient.clockEstimator.scheduledTriggerTimeMs(targetPeer?.ipAddress, 25L)
+
+        telemetryClient.sendImmediate(
+            PortalTelemetryPacket(
+                type = TelemetryType.TRANSFER_COMMIT,
+                sessionId = sessionId,
+                edgeSide = edgeSide,
+                transferId = sessionId,
+                triggerAtMs = triggerAt,
+                yNorm = clampedY,
+                velocityXNorm = velocity,
+                velocityYNorm = velocityYNorm,
+                fileName = first.title,
+                itemCount = selected.size
+            ),
+            targetPeer?.ipAddress,
+            redundantBurst = true
+        )
+
+        val crossState = EdgePortalState(
+            isActive = true,
+            phase = PortalPhase.BEZEL_CROSS,
+            edge = edge,
+            normalizedY = clampedY,
+            dragProgress = 1f,
+            velocity = velocity,
+            fileName = first.title,
+            fileCategory = first.category.name,
+            previewUri = first.uri,
+            sourceDeviceName = deviceName,
+            targetDeviceName = targetPeer?.name ?: "Nearby Receiver",
+            sessionId = sessionId,
+            isOutgoing = true,
+            timestampMs = System.currentTimeMillis(),
+            itemCount = selected.size,
+            scheduledDelayMs = 25L
+        )
+        portalResetJob?.cancel()
+        _edgePortalState.value = crossState
+        haptics.onBezelCrossClickThud()
+        portalResetJob = viewModelScope.launch {
+            delay(maxOf(750L, _labConfig.value.waveDurationMs.toLong() + 180L))
+            if (_edgePortalState.value.sessionId == sessionId && _edgePortalState.value.phase == PortalPhase.BEZEL_CROSS) {
+                _edgePortalState.value = EdgePortalState()
+            }
+        }
+
+        val dir = when (edge) {
+            PortalEdge.LEFT -> "LEFT"
+            PortalEdge.RIGHT -> "RIGHT"
+            PortalEdge.TOP -> "TOP"
+        }
+        if (targetPeer != null) {
+            executeTransfer(targetPeer, selected, dir, emitCrossPortal = false)
+        } else {
+            swipeToSendStagedItems(dir)
+        }
+    }
+
+    // Animation Lab / Debug Sandbox controls
+    fun updateLabConfig(transform: (AnimationLabConfig) -> AnimationLabConfig) {
+        _labConfig.value = transform(_labConfig.value)
+    }
+
+    fun runLabPairWave() {
+        triggerPairIgnite(_nearbyPeers.value.firstOrNull())
+    }
+
+    fun runLabDragScrub(progress: Float) {
+        val clamped = progress.coerceIn(0f, 1f)
+        _labConfig.value = _labConfig.value.copy(simulatedDragProgress = clamped)
+        val edge = if (_labConfig.value.edgeOrientation == EdgeOrientation.PHONE_LEFT_PC_RIGHT) PortalEdge.RIGHT else PortalEdge.LEFT
+        val peer = _nearbyPeers.value.firstOrNull()
+        if (clamped <= 0.01f) {
+            _edgePortalState.value = EdgePortalState()
+            peer?.ipAddress?.let {
+                telemetryClient.sendImmediate(PortalTelemetryPacket(type = TelemetryType.DRAG_CANCEL, sessionId = "lab_scrub"), it)
+            }
+        } else {
+            _edgePortalState.value = EdgePortalState(
+                isActive = true,
+                phase = PortalPhase.DRAG_EDGE,
+                edge = edge,
+                normalizedY = 0.5f,
+                dragProgress = clamped,
+                fileName = "Calibration_Preview.png",
+                fileCategory = "PHOTOS",
+                sessionId = "lab_scrub",
+                isOutgoing = true,
+                timestampMs = System.currentTimeMillis()
+            )
+            peer?.ipAddress?.let {
+                telemetryClient.offerDragUpdate(
+                    PortalTelemetryPacket(
+                        type = TelemetryType.DRAG_UPDATE,
+                        sessionId = "lab_scrub",
+                        edgeSide = _labConfig.value.edgeOrientation.wireValue,
+                        transferId = "lab_scrub",
+                        yNorm = 0.5f,
+                        edgeProgress = clamped
+                    ),
+                    it
+                )
+            }
+        }
+    }
+
+    fun runLabTransferSimulation(itemCount: Int) {
+        val edge = if (_labConfig.value.edgeOrientation == EdgeOrientation.PHONE_LEFT_PC_RIGHT) PortalEdge.RIGHT else PortalEdge.LEFT
+        val peer = _nearbyPeers.value.firstOrNull()
+        val sessionId = "lab_tx_${System.currentTimeMillis() % 10000}"
+        val triggerAt = telemetryClient.clockEstimator.scheduledTriggerTimeMs(peer?.ipAddress, 25L)
+        val title = if (itemCount > 1) "Design_Assets_Stack.zip" else "LiquidGlass_Demo.png"
+
+        peer?.ipAddress?.let { ip ->
+            telemetryClient.sendImmediate(
+                PortalTelemetryPacket(
+                    type = TelemetryType.DRAG_START,
+                    sessionId = sessionId,
+                    edgeSide = _labConfig.value.edgeOrientation.wireValue,
+                    transferId = sessionId,
+                    yNorm = 0.5f,
+                    fileName = title,
+                    fileType = if (itemCount > 1) "ARCHIVE" else "PHOTO",
+                    itemCount = itemCount
+                ),
+                ip
+            )
+            telemetryClient.sendImmediate(
+                PortalTelemetryPacket(
+                    type = TelemetryType.TRANSFER_COMMIT,
+                    sessionId = sessionId,
+                    edgeSide = _labConfig.value.edgeOrientation.wireValue,
+                    transferId = sessionId,
+                    triggerAtMs = triggerAt,
+                    yNorm = 0.5f,
+                    velocityXNorm = 1.75f,
+                    velocityYNorm = -0.15f,
+                    fileName = title,
+                    itemCount = itemCount
+                ),
+                ip,
+                redundantBurst = true
+            )
+        }
+
+        portalResetJob?.cancel()
+        _edgePortalState.value = EdgePortalState(
+            isActive = true,
+            phase = PortalPhase.BEZEL_CROSS,
+            edge = edge,
+            normalizedY = 0.5f,
+            dragProgress = 1f,
+            velocity = 1.75f,
+            fileName = title,
+            fileCategory = if (itemCount > 1) "FOLDERS" else "PHOTOS",
+            sourceDeviceName = "Animation Lab",
+            sessionId = sessionId,
+            isOutgoing = false,
+            timestampMs = System.currentTimeMillis(),
+            itemCount = itemCount,
+            scheduledDelayMs = 25L
+        )
+        haptics.onBezelCrossClickThud()
+        portalResetJob = viewModelScope.launch {
+            delay(1300L)
+            if (_edgePortalState.value.sessionId == sessionId) {
+                _edgePortalState.value = EdgePortalState()
             }
         }
     }
@@ -562,8 +1093,10 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                 val merged = list + currentP2p
                 if (previous != merged) {
                     _nearbyPeers.value = merged
-                    if (merged.isNotEmpty() && previous.isEmpty()) {
+                    val newlyAdded = merged.firstOrNull { it.ipAddress.isNotBlank() && seenPairedPeerIps.add(it.ipAddress) }
+                    if (newlyAdded != null) {
                         haptics.onApproachTick()
+                        triggerPairIgnite(newlyAdded)
                     }
                 }
             }
@@ -579,8 +1112,10 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                 val merged = networkPeers + p2pPeers
                 if (previous != merged) {
                     _nearbyPeers.value = merged
-                    if (merged.isNotEmpty() && previous.isEmpty()) {
+                    val newlyAdded = merged.firstOrNull { it.ipAddress.isNotBlank() && seenPairedPeerIps.add(it.ipAddress) }
+                    if (newlyAdded != null) {
                         haptics.onApproachTick()
+                        triggerPairIgnite(newlyAdded)
                     }
                 }
             }
@@ -860,6 +1395,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
             "RIGHT" -> "RIGHT"
             else -> "TOP"
         }
+
         val now = System.currentTimeMillis()
         if (isLiveDrag && normalizedDirection == lastSwipeDirection && now - lastSwipePreviewTimeMs < 140L) {
             return
@@ -987,7 +1523,8 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
     private fun executeTransfer(
         peer: BeamPeer,
         items: List<SharableItem>,
-        flowDirection: String = "TOP"
+        flowDirection: String = "TOP",
+        emitCrossPortal: Boolean = true
     ) {
         transferJob?.cancel()
         directionalWavePreviewJob?.cancel()
@@ -1001,6 +1538,84 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
             "LEFT" -> "LEFT"
             "RIGHT" -> "RIGHT"
             else -> "TOP"
+        }
+
+        if (emitCrossPortal && items.isNotEmpty()) {
+            val portalEdge = when (normalizedDirection) {
+                "LEFT" -> PortalEdge.LEFT
+                "RIGHT" -> PortalEdge.RIGHT
+                else -> PortalEdge.TOP
+            }
+            val first = items.first()
+            val txPortalId = "txp_${UUID.randomUUID().toString().take(6)}"
+            val edgeSide = if (_labConfig.value.edgeOrientation == EdgeOrientation.PHONE_LEFT_PC_RIGHT) {
+                EdgeOrientation.PHONE_LEFT_PC_RIGHT.wireValue
+            } else {
+                EdgeOrientation.PHONE_RIGHT_PC_LEFT.wireValue
+            }
+            viewModelScope.launch {
+                val thumb = ThumbnailPreCacheHelper.generateUnder12Kb(getApplication(), first)
+                telemetryClient.sendImmediate(
+                    PortalTelemetryPacket(
+                        type = TelemetryType.DRAG_START,
+                        sessionId = txPortalId,
+                        edgeSide = edgeSide,
+                        transferId = txPortalId,
+                        yNorm = 0.48f,
+                        fileName = first.title.take(56),
+                        fileType = first.category.name,
+                        itemCount = items.size,
+                        aspectRatio = thumb.aspectRatio,
+                        thumbWidth = thumb.width,
+                        thumbHeight = thumb.height,
+                        thumbBase64Webp = thumb.base64Payload
+                    ),
+                    peer.ipAddress,
+                    redundantBurst = true
+                )
+                val triggerAt = telemetryClient.clockEstimator.scheduledTriggerTimeMs(peer.ipAddress, 25L)
+                telemetryClient.sendImmediate(
+                    PortalTelemetryPacket(
+                        type = TelemetryType.TRANSFER_COMMIT,
+                        sessionId = txPortalId,
+                        edgeSide = edgeSide,
+                        transferId = txPortalId,
+                        triggerAtMs = triggerAt,
+                        yNorm = 0.48f,
+                        velocityXNorm = 1.65f,
+                        velocityYNorm = 0f,
+                        fileName = first.title,
+                        itemCount = items.size
+                    ),
+                    peer.ipAddress,
+                    redundantBurst = true
+                )
+            }
+            val portalCross = EdgePortalState(
+                isActive = true,
+                phase = PortalPhase.BEZEL_CROSS,
+                edge = portalEdge,
+                normalizedY = 0.48f,
+                dragProgress = 1f,
+                velocity = 1.65f,
+                fileName = first.title,
+                fileCategory = first.category.name,
+                previewUri = first.uri,
+                sourceDeviceName = deviceName,
+                targetDeviceName = peer.name,
+                sessionId = txPortalId,
+                isOutgoing = true,
+                timestampMs = System.currentTimeMillis(),
+                itemCount = items.size
+            )
+            portalResetJob?.cancel()
+            _edgePortalState.value = portalCross
+            portalResetJob = viewModelScope.launch {
+                delay(1100L)
+                if (_edgePortalState.value.sessionId == portalCross.sessionId) {
+                    _edgePortalState.value = EdgePortalState()
+                }
+            }
         }
 
         val sessionId = "aura_${UUID.randomUUID().toString().take(8)}"
@@ -1234,6 +1849,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
             port = extractedPort,
             deviceType = devType
         )
+        triggerPairIgnite(qrPeer)
         val staged = _mediaItems.value.filter { it.isSelected }
         if (staged.isNotEmpty()) {
             triggerDirectionalGlassWave(qrPeer, "TOP")
@@ -1679,6 +2295,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
         super.onCleared()
         discoveryManager.stop()
         wifiDirectManager.stop()
+        telemetryClient.stop()
         transferEngine.stopServer()
         webShareServer.stop()
         sensorManager.stopListening()
