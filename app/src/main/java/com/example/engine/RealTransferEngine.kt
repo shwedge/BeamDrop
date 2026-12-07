@@ -884,11 +884,11 @@ class RealTransferEngine(private val context: Context) {
 
                 val isPlainText = item.mimeType.contains("beamdrop-raw", ignoreCase = true) ||
                     item.uri?.startsWith("beamtext://") == true
-                val plainTextBytes = if (isPlainText) {
-                    val rawText = item.uri?.removePrefix("beamtext://") ?: item.title
-                    rawText.toByteArray(StandardCharsets.UTF_8)
+                val rawTextContent = if (isPlainText) {
+                    item.uri?.removePrefix("beamtext://") ?: item.title
                 } else null
-                val isSnippet = isPlainText && (plainTextBytes?.size ?: 0) <= 500
+                val plainTextBytes = rawTextContent?.toByteArray(StandardCharsets.UTF_8)
+                val isSnippet = isPlainText && (rawTextContent?.length ?: 0) <= 500 && (plainTextBytes?.size ?: 0) <= 4096
                 val wireTitle = if (isSnippet) {
                     "__BEAMDROP_PLAIN_TEXT__"
                 } else if (isPlainText) {

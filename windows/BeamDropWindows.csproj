@@ -16,6 +16,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="BeamDropWindows.cs" />
+    <Compile Include="CrossPlatformContract.cs" />
+    <Compile Include="NetworkDiscoveryEngine.cs" />
     <Compile Include="PortalTelemetry.cs" />
     <Compile Include="SpringPhysicsEngine.cs" />
     <Compile Include="DesktopBackdropCapturer.cs" />

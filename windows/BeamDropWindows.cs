@@ -39,8 +39,8 @@ using SystemPath = System.Windows.Shapes.Path;
 [assembly: AssemblyCulture("")]
 [assembly: ComVisible(false)]
 [assembly: Guid("8F9C4B2A-5E1D-4C7A-9B3E-2D6F8A1C5E7B")]
-[assembly: AssemblyVersion("2.5.0.0")]
-[assembly: AssemblyFileVersion("2.5.0.0")]
+[assembly: AssemblyVersion("2.5.4.0")]
+[assembly: AssemblyFileVersion("2.5.4.0")]
 
 namespace BeamDropWindows
 {
@@ -1707,21 +1707,21 @@ namespace BeamDropWindows
         private PortalTelemetrySideChannel _telemetryChannel;
         private AnimationLabWindow _labWindow;
 
-        // Unified Apple Liquid Glass (iOS 26 / macOS Tahoe) Neutral Palette
-        private static readonly Color BgDark = Color.FromRgb(10, 13, 18);           // #0A0D12
-        private static readonly Color SidebarBgDark = Color.FromRgb(14, 18, 25);    // #0E1219
-        private static readonly Color CardSurfaceDark = Color.FromRgb(23, 29, 40);  // #171D28
-        private static readonly Color CardBorderDark = Color.FromRgb(46, 54, 70);   // #2E3646
-        private static readonly Color TextPrimaryDark = Color.FromRgb(248, 250, 252);
-        private static readonly Color TextSecondaryDark = Color.FromRgb(148, 163, 184);
+        // Unified Apple Liquid Glass Palette synced 1:1 with Android Color.kt BeamVisualTheme
+        private static readonly Color BgDark = CrossPlatformContract.DarkBackdrop;
+        private static readonly Color SidebarBgDark = CrossPlatformContract.DarkSidebar;
+        private static readonly Color CardSurfaceDark = CrossPlatformContract.DarkCard;
+        private static readonly Color CardBorderDark = CrossPlatformContract.DarkBorder;
+        private static readonly Color TextPrimaryDark = CrossPlatformContract.DarkTextPrimary;
+        private static readonly Color TextSecondaryDark = CrossPlatformContract.DarkTextSecondary;
 
-        // Light Liquid Glass Palette
-        private static readonly Color BgLight = Color.FromRgb(242, 245, 249);       // #F2F5F9
-        private static readonly Color SidebarBgLight = Color.FromRgb(232, 237, 244);// #E8EDF4
-        private static readonly Color CardSurfaceLight = Colors.White;                // #FFFFFF
-        private static readonly Color CardBorderLight = Color.FromRgb(203, 213, 225);// #CBD5E1
-        private static readonly Color TextPrimaryLight = Color.FromRgb(15, 23, 42);  // #0F172A
-        private static readonly Color TextSecondaryLight = Color.FromRgb(71, 85, 105);
+        // Light Liquid Glass Palette synced 1:1 with Android Color.kt BeamVisualTheme
+        private static readonly Color BgLight = CrossPlatformContract.LightBackdrop;
+        private static readonly Color SidebarBgLight = CrossPlatformContract.LightSidebar;
+        private static readonly Color CardSurfaceLight = CrossPlatformContract.LightCard;
+        private static readonly Color CardBorderLight = CrossPlatformContract.LightBorder;
+        private static readonly Color TextPrimaryLight = CrossPlatformContract.LightTextPrimary;
+        private static readonly Color TextSecondaryLight = CrossPlatformContract.LightTextSecondary;
 
         // Universal Restrained System Blue & Crystal Specular Accents
         private static readonly Color MintAccent = Color.FromRgb(10, 132, 255);     // #0A84FF Apple System Blue
@@ -1795,8 +1795,8 @@ namespace BeamDropWindows
             _isDarkMode = true;
             _currentBg = BgDark;
             _currentSidebarBg = SidebarBgDark;
-            _currentCardSurface = Color.FromArgb(215, 23, 29, 40);
-            _currentCardBorder = Color.FromArgb(55, 255, 255, 255);
+            _currentCardSurface = Color.FromArgb(228, CardSurfaceDark.R, CardSurfaceDark.G, CardSurfaceDark.B);
+            _currentCardBorder = CardBorderDark;
             _currentTextPrimary = TextPrimaryDark;
             _currentTextSecondary = TextSecondaryDark;
         }
@@ -1818,7 +1818,7 @@ namespace BeamDropWindows
                     DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, ref useDark, sizeof(int));
                 }
 
-                Color c = bg ?? (dark ? Color.FromRgb(11, 21, 18) : Color.FromRgb(245, 249, 247));
+                Color c = bg ?? (dark ? BgDark : BgLight);
                 int captionColor = (c.B << 16) | (c.G << 8) | c.R;
                 DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
 
@@ -2476,20 +2476,20 @@ namespace BeamDropWindows
 
             _sideStack.Children.Add(brandHeader);
 
-            _navReceiveBtn = CreateNavButton("Receive", "\U0001f4e1", 0);
-            _navSendBtn = CreateNavButton("Send", "\u27a4", 1);
-            _navSettingsBtn = CreateNavButton("Settings", "\u2699", 2);
+            _navReceiveBtn = CreateNavButton("Receive", CrossPlatformContract.PathRadarReceive, 0);
+            _navSendBtn = CreateNavButton("Send", CrossPlatformContract.PathSendPaperPlane, 1);
+            _navSettingsBtn = CreateNavButton("Settings", CrossPlatformContract.PathSettingsGear, 2);
 
             _sideStack.Children.Add(_navReceiveBtn);
             _sideStack.Children.Add(_navSendBtn);
             _sideStack.Children.Add(_navSettingsBtn);
-            _navHistoryBtn = CreateNavButton("History", "\u23f1", -1);
+            _navHistoryBtn = CreateNavButton("History", CrossPlatformContract.PathHistoryClock, -1);
             _navHistoryBtn.MouseLeftButtonUp += (s, e) => OpenHistoryDrawer();
             _sideStack.Children.Add(_navHistoryBtn);
 
             _authorInfoText = new TextBlock
             {
-                Text = "Published by Sajjad Hossain Mridul\nv2.5.0 • Verified Windows App",
+                Text = "Published by Sajjad Hossain Mridul\nv" + CrossPlatformContract.AppVersionDisplay + " • Unified Continuity",
                 FontSize = 10.5,
                 Foreground = new SolidColorBrush(_currentTextSecondary),
                 Margin = new Thickness(8, 28, 0, 0)
@@ -2543,28 +2543,37 @@ namespace BeamDropWindows
             Content = _rootGrid;
         }
 
-        private Border CreateNavButton(string label, string icon, int tabIndex)
+        private Border CreateNavButton(string label, string svgPathData, int tabIndex)
         {
             var border = new Border
             {
                 CornerRadius = new CornerRadius(14),
                 BorderThickness = new Thickness(1),
                 BorderBrush = Brushes.Transparent,
-                Padding = new Thickness(16, 11, 16, 11),
+                Padding = new Thickness(14, 10, 14, 10),
                 Margin = new Thickness(0, 0, 0, 8),
                 Cursor = Cursors.Hand,
                 Background = Brushes.Transparent
             };
 
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(new TextBlock
+            var iconPath = new SystemPath
             {
-                Text = icon,
-                FontSize = 15,
-                Foreground = new SolidColorBrush(TextPrimary),
+                Data = Geometry.Parse(svgPathData),
+                Fill = new SolidColorBrush(TextPrimary),
+                Stretch = Stretch.Uniform,
+                Width = 15,
+                Height = 15
+            };
+            var iconView = new Viewbox
+            {
+                Width = 16,
+                Height = 16,
+                Child = iconPath,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 14, 0)
-            });
+                Margin = new Thickness(0, 0, 12, 0)
+            };
+            row.Children.Add(iconView);
             row.Children.Add(new TextBlock
             {
                 Text = label,
@@ -2606,6 +2615,11 @@ namespace BeamDropWindows
                 {
                     var tb = child as TextBlock;
                     if (tb != null) tb.Foreground = fgBrush;
+                    var vb = child as Viewbox;
+                    if (vb != null && vb.Child is SystemPath)
+                    {
+                        ((SystemPath)vb.Child).Fill = fgBrush;
+                    }
                 }
             }
         }
@@ -2774,7 +2788,15 @@ namespace BeamDropWindows
             stagedStack.Children.Add(stagedHeader);
             _stagedListPanel = new StackPanel();
             stagedStack.Children.Add(_stagedListPanel);
+            stagedStack.Children.Add(new TextBlock
+            {
+                Text = "Drag this card left or right past 70% to beam across bezel -> Android",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(TextSecondary),
+                Margin = new Thickness(0, 6, 0, 0)
+            });
             _stagedSelectionCard.Child = stagedStack;
+            WireStagedCardEdgePortalDrag(_stagedSelectionCard);
             container.Children.Add(_stagedSelectionCard);
 
             // Nearby devices Header + Action Icons
@@ -3881,6 +3903,125 @@ namespace BeamDropWindows
             }));
         }
 
+        private void WireStagedCardEdgePortalDrag(Border card)
+        {
+            var tx = new TranslateTransform(0, 0);
+            var rot = new RotateTransform(0);
+            var tg = new TransformGroup();
+            tg.Children.Add(rot);
+            tg.Children.Add(tx);
+            card.RenderTransformOrigin = new Point(0.5, 0.5);
+            card.RenderTransform = tg;
+
+            bool isDragging = false;
+            bool committed = false;
+            Point startPt = new Point(0, 0);
+            string activeTxId = "";
+            long lastDragMs = 0L;
+
+            card.MouseLeftButtonDown += (s, e) =>
+            {
+                if (_stagedFiles.Count == 0 || (e.OriginalSource is TextBlock && ((TextBlock)e.OriginalSource).Text == "Clear")) return;
+                isDragging = true;
+                committed = false;
+                startPt = e.GetPosition(this);
+                activeTxId = "win_drag_" + (DateTime.Now.Ticks % 100000);
+                card.CaptureMouse();
+
+                var targetPeer = _peers.Values.OrderByDescending(p => p.IsFavorite).FirstOrDefault();
+                if (targetPeer != null && _telemetryChannel != null)
+                {
+                    double yNorm = Math.Max(0.08, Math.Min(0.92, startPt.Y / Math.Max(1.0, ActualHeight)));
+                    string firstFile = _stagedFiles[0];
+                    string thumbB64 = CrossPlatformContract.GenerateSingleDatagramThumbnailBase64(firstFile);
+                    _telemetryChannel.SendUnicast(new PortalTelemetryPacket
+                    {
+                        Type = "DRAG_START",
+                        SessionId = activeTxId,
+                        TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                        EdgeSide = _labConfig.EdgeSide,
+                        TransferId = activeTxId,
+                        YNorm = yNorm,
+                        FileName = Path.GetFileName(firstFile),
+                        FileType = "FILE",
+                        ItemCount = _stagedFiles.Count,
+                        ThumbBase64Webp = thumbB64
+                    }, targetPeer.Ip);
+                }
+            };
+
+            card.MouseMove += (s, e) =>
+            {
+                if (!isDragging || committed || _stagedFiles.Count == 0) return;
+                Point cur = e.GetPosition(this);
+                double dx = cur.X - startPt.X;
+                double absDx = Math.Abs(dx);
+                tx.X = dx;
+                rot.Angle = Math.Max(-6.0, Math.Min(6.0, dx * 0.03));
+                double edgeProg = Math.Max(0.0, Math.Min(1.0, absDx / 145.0));
+                double yNorm = Math.Max(0.08, Math.Min(0.92, cur.Y / Math.Max(1.0, ActualHeight)));
+
+                var targetPeer = _peers.Values.OrderByDescending(p => p.IsFavorite).FirstOrDefault();
+                string dynamicEdge = dx >= 0 ? "PHONE_LEFT_PC_RIGHT" : "PHONE_RIGHT_PC_LEFT";
+
+                long nowMs = PortalTelemetrySideChannel.UnixNowMs();
+                if (targetPeer != null && _telemetryChannel != null && absDx > 8.0 && (nowMs - lastDragMs) >= 14L)
+                {
+                    lastDragMs = nowMs;
+                    _telemetryChannel.SendUnicast(new PortalTelemetryPacket
+                    {
+                        Type = "DRAG_UPDATE",
+                        SessionId = activeTxId,
+                        TimestampMs = nowMs,
+                        EdgeSide = dynamicEdge,
+                        TransferId = activeTxId,
+                        YNorm = yNorm,
+                        EdgeProgress = edgeProg
+                    }, targetPeer.Ip);
+                }
+
+                if (absDx >= 135.0)
+                {
+                    committed = true;
+                    isDragging = false;
+                    card.ReleaseMouseCapture();
+                    tx.X = 0;
+                    rot.Angle = 0;
+                    _auraPathState.FlowDirection = dx >= 0 ? "RIGHT" : "LEFT";
+                    _labConfig.EdgeSide = dynamicEdge;
+                    var batch = _stagedFiles.Where(File.Exists).ToList();
+                    if (targetPeer != null && batch.Count > 0)
+                    {
+                        ExecuteSendFilesAsync(targetPeer, batch);
+                    }
+                }
+            };
+
+            card.MouseLeftButtonUp += (s, e) =>
+            {
+                if (!isDragging) return;
+                isDragging = false;
+                card.ReleaseMouseCapture();
+                tx.X = 0;
+                rot.Angle = 0;
+                if (!committed)
+                {
+                    var targetPeer = _peers.Values.OrderByDescending(p => p.IsFavorite).FirstOrDefault();
+                    if (targetPeer != null && _telemetryChannel != null)
+                    {
+                        _telemetryChannel.SendUnicast(new PortalTelemetryPacket
+                        {
+                            Type = "DRAG_CANCEL",
+                            SessionId = activeTxId,
+                            TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                            EdgeSide = _labConfig.EdgeSide,
+                            TransferId = activeTxId
+                        }, targetPeer.Ip);
+                    }
+                }
+            };
+        }
+
         private void ClearStagedSelection()
         {
             _stagedFiles.Clear();
@@ -4176,7 +4317,7 @@ namespace BeamDropWindows
                                 var fi = new FileInfo(files[i]);
                                 bool isPlainText = fi.Name.StartsWith("__BEAMDROP_PLAIN_TEXT__");
                                 string fileHeader;
-                                if (isPlainText && fi.Length <= 500)
+                                if (isPlainText && fi.Length <= 4096)
                                 {
                                     fileHeader = string.Format("FILE|__BEAMDROP_PLAIN_TEXT__|{0}|text/plain;beamdrop-raw\n", fi.Length);
                                 }
@@ -4223,6 +4364,18 @@ namespace BeamDropWindows
                                         _auraPathState.MigrationProgress = prog;
                                         _auraPathState.SpeedMbps = mbps;
                                         BroadcastAuraPathSync(peer.Ip, "MIGRATING");
+                                        if (_telemetryChannel != null && (chunkCount == 1 || chunkCount % 6 == 0))
+                                        {
+                                            _telemetryChannel.SendUnicast(new PortalTelemetryPacket
+                                            {
+                                                Type = "TRANSFER_PROGRESS",
+                                                SessionId = sessionId,
+                                                TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                                                EdgeSide = _labConfig.EdgeSide,
+                                                TransferId = sessionId,
+                                                Progress = prog
+                                            }, peer.Ip);
+                                        }
                                         UpdateTransferOverlay(fi.Name, prog, mbps);
                                     }
                                 }
@@ -4718,6 +4871,42 @@ namespace BeamDropWindows
                             }
 
                             RegisterDiscoveredPeer("peer_" + senderIp, senderName, senderIp, TCP_PORT, "PHONE");
+
+                            if (_settings != null && !_settings.AutoAcceptFiles)
+                            {
+                                var promptTcs = new TaskCompletionSource<bool>();
+                                Dispatcher.BeginInvoke(new Action(() =>
+                                {
+                                    try
+                                    {
+                                        var ans = MessageBox.Show(
+                                            this,
+                                            string.Format("{0} ({1}) wants to send {2} item(s) ({3}).\n\nSave into {4}?",
+                                                senderName, senderIp, fileCount, FormatFileSize(totalBytes), _downloadDir),
+                                            "BeamDrop Incoming Transfer",
+                                            MessageBoxButton.YesNo,
+                                            MessageBoxImage.Question);
+                                        promptTcs.TrySetResult(ans == MessageBoxResult.Yes);
+                                    }
+                                    catch
+                                    {
+                                        promptTcs.TrySetResult(false);
+                                    }
+                                }));
+                                bool accepted = await promptTcs.Task;
+                                if (!accepted)
+                                {
+                                    try
+                                    {
+                                        byte[] declineAck = Encoding.UTF8.GetBytes("CANCEL\n");
+                                        await stream.WriteAsync(declineAck, 0, declineAck.Length);
+                                        await stream.FlushAsync();
+                                    }
+                                    catch { }
+                                    return;
+                                }
+                            }
+
                             ShowTransferOverlay("Receiving from " + senderName, "Incoming file...", 0.0, 0.0);
 
                             client.NoDelay = true;
@@ -4777,12 +4966,7 @@ namespace BeamDropWindows
                                         break;
                                     }
 
-                                    bool isPlainText = fileName == "__BEAMDROP_PLAIN_TEXT__" ||
-                                        fileMime.IndexOf("beamdrop-raw", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                        fParts[0] == "TEXT" ||
-                                        ((fileMime.IndexOf("text/plain", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                          fileName.StartsWith("Text_", StringComparison.OrdinalIgnoreCase) ||
-                                          fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) && fileSize > 0 && fileSize <= 500);
+                                    bool isPlainText = NetworkDiscoveryEngine.IsPlainTextPayload(fParts[0], fileName, fileMime) && fileSize >= 0 && fileSize <= 65536;
 
                                     if (isPlainText)
                                     {
@@ -4814,7 +4998,7 @@ namespace BeamDropWindows
                                                 string snippetPreview = textContent.Length > 35
                                                     ? textContent.Substring(0, 35).Replace("\r", " ").Replace("\n", " ") + "..."
                                                     : textContent.Replace("\r", " ").Replace("\n", " ");
-                                                _history.Insert(0, new TransferLogEntry
+                                                var entry = new TransferLogEntry
                                                 {
                                                     FileName = "Plain Text: " + snippetPreview,
                                                     Direction = "RECEIVED",
@@ -4824,9 +5008,13 @@ namespace BeamDropWindows
                                                     Status = "COPIED",
                                                     SavedPath = "",
                                                     Timestamp = DateTime.Now.ToString("HH:mm:ss")
-                                                });
+                                                };
+                                                Dispatcher.BeginInvoke(new Action(() =>
+                                                {
+                                                    _history.Insert(0, entry);
+                                                    PlayCompletionChime();
+                                                }));
                                                 ReceivingHistoryManager.AddRecord("Plain Text: " + snippetPreview, textContent, textBytes.Length, senderName, senderIp, DateTime.Now);
-                                                PlayCompletionChime();
                                             }
                                             else
                                             {
@@ -4918,16 +5106,17 @@ namespace BeamDropWindows
 
                             HideTransferOverlay();
 
+                            double finalRxMbps = (totalReceived / (1024.0 * 1024.0)) / Math.Max(0.05, sw.Elapsed.TotalSeconds);
+                            var rxEntries = new List<TransferLogEntry>();
                             foreach (var cf in completedFiles)
                             {
-                                double speedMbps = (totalReceived / (1024.0 * 1024.0)) / Math.Max(0.05, sw.Elapsed.TotalSeconds);
-                                _history.Insert(0, new TransferLogEntry
+                                rxEntries.Add(new TransferLogEntry
                                 {
                                     FileName = cf.Item1,
                                     Direction = "RECEIVED",
                                     PeerName = senderName,
                                     SizeBytes = cf.Item3,
-                                    SpeedMbps = speedMbps,
+                                    SpeedMbps = finalRxMbps,
                                     Status = "COMPLETED",
                                     SavedPath = cf.Item2,
                                     Timestamp = DateTime.Now.ToString("HH:mm:ss")
@@ -4936,7 +5125,11 @@ namespace BeamDropWindows
                             }
                             lock (_transferLock) { _currentReceivingTempFiles.Clear(); }
 
-                            Dispatcher.Invoke(() => { if (_isHistoryOpen) RefreshHistoryListUi(); });
+                            Dispatcher.BeginInvoke(new Action(() =>
+                            {
+                                for (int idx = 0; idx < rxEntries.Count; idx++) _history.Insert(0, rxEntries[idx]);
+                                if (_isHistoryOpen) RefreshHistoryListUi();
+                            }));
 
                             if (completedFiles.Count > 0)
                             {
@@ -5238,34 +5431,7 @@ namespace BeamDropWindows
 
         private static List<IPAddress> GetAllSubnetBroadcastAddresses()
         {
-            var list = new List<IPAddress>();
-            try
-            {
-                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
-                    {
-                        if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
-                        {
-                            string ipStr = ua.Address.ToString();
-                            int dot = ipStr.LastIndexOf('.');
-                            if (dot > 0)
-                            {
-                                string bcast = ipStr.Substring(0, dot + 1) + "255";
-                                IPAddress parsed;
-                                if (IPAddress.TryParse(bcast, out parsed) && !list.Contains(parsed))
-                                {
-                                    list.Add(parsed);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            catch { }
-            if (list.Count == 0) list.Add(IPAddress.Broadcast);
-            return list;
+            return NetworkDiscoveryEngine.GetAllPhysicalSubnetBroadcasts();
         }
 
         private async Task RunUdpBeaconBroadcasterAsync(CancellationToken token)
@@ -5538,54 +5704,17 @@ namespace BeamDropWindows
 
         private static string ResolveBestLocalIp()
         {
-            try
-            {
-                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
-                    {
-                        if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
-                        {
-                            string ip = ua.Address.ToString();
-                            if (ip.StartsWith("192.168.") || ip.StartsWith("10.") || ip.StartsWith("172."))
-                                return ip;
-                        }
-                    }
-                }
-            }
-            catch { }
-            return "127.0.0.1";
+            return NetworkDiscoveryEngine.ResolveBestPhysicalLocalIp();
         }
 
         private static string SanitizeFileName(string name)
         {
-            foreach (char c in Path.GetInvalidFileNameChars())
-                name = name.Replace(c, '_');
-            return string.IsNullOrWhiteSpace(name) ? "Received_File.bin" : name;
+            return NetworkDiscoveryEngine.SanitizeFileName(name);
         }
 
         private static string GetUniqueFilePath(string dir, string fileName, long expectedSize = -1)
         {
-            string candidate = Path.Combine(dir, fileName);
-            if (!File.Exists(candidate)) return candidate;
-            try
-            {
-                if (expectedSize > 0 && new FileInfo(candidate).Length == expectedSize)
-                {
-                    return candidate;
-                }
-            }
-            catch { }
-            string stem = Path.GetFileNameWithoutExtension(fileName);
-            string ext = Path.GetExtension(fileName);
-            int counter = 1;
-            while (File.Exists(candidate))
-            {
-                candidate = Path.Combine(dir, string.Format("{0} ({1}){2}", stem, counter++, ext));
-            }
-            return candidate;
+            return NetworkDiscoveryEngine.GetSafeUniqueFilePath(dir, fileName);
         }
 
         public static string FormatFileSize(long bytes)

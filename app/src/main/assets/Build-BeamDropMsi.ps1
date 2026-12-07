@@ -128,6 +128,8 @@ $moduleSources = @(
 
     $sourceCs,
 
+    (Join-Path $scriptDir "CrossPlatformContract.cs"),
+    (Join-Path $scriptDir "NetworkDiscoveryEngine.cs"),
     (Join-Path $scriptDir "PortalTelemetry.cs"),
 
     (Join-Path $scriptDir "SpringPhysicsEngine.cs"),

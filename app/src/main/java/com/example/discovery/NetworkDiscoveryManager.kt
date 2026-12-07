@@ -246,6 +246,13 @@ class NetworkDiscoveryManager(
                 if (!iface.isUp) continue
                 val isLoopback = iface.isLoopback
                 val ifaceName = iface.name.lowercase()
+                val isVirtualTunnel = ifaceName.startsWith("tun") ||
+                    ifaceName.startsWith("tap") ||
+                    ifaceName.startsWith("ppp") ||
+                    ifaceName.startsWith("dummy") ||
+                    ifaceName.startsWith("rmnet") ||
+                    ifaceName.startsWith("v4-") ||
+                    ifaceName.startsWith("ipsec")
 
                 val addresses = iface.inetAddresses
                 while (addresses.hasMoreElements()) {
@@ -254,7 +261,7 @@ class NetworkDiscoveryManager(
                     if (host != null) {
                         val cleanHost = host.substringBefore("%")
                         ips.add(cleanHost)
-                        if (!isLoopback && addr is Inet4Address && !cleanHost.startsWith("127.") && !cleanHost.startsWith("169.254.")) {
+                        if (!isLoopback && !isVirtualTunnel && addr is Inet4Address && !cleanHost.startsWith("127.") && !cleanHost.startsWith("169.254.")) {
                             if (ifaceName.startsWith("wlan") || ifaceName.startsWith("wifi") || ifaceName.startsWith("eth") || ifaceName.startsWith("ap")) {
                                 if (preferredIp == null) preferredIp = cleanHost
                             } else if (fallbackIp == null) {
@@ -264,7 +271,7 @@ class NetworkDiscoveryManager(
                     }
                 }
 
-                if (!isLoopback) {
+                if (!isLoopback && !isVirtualTunnel) {
                     for (interfaceAddress in iface.interfaceAddresses) {
                         val broadcast = interfaceAddress.broadcast
                         if (broadcast != null) {

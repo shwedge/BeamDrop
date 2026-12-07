@@ -1668,10 +1668,26 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
 
             val startTime = System.currentTimeMillis()
             var lastSpeed = 48.0f
+            var lastTelemetryProgressMs = 0L
 
             try {
                 transferEngine.sendFiles(peer, items, deviceName, normalizedDirection).collect { progress ->
                     lastSpeed = progress.currentSpeedMbps
+
+                    val nowProgMs = System.currentTimeMillis()
+                    if (nowProgMs - lastTelemetryProgressMs >= 95L || progress.overallProgress >= 0.99f) {
+                        lastTelemetryProgressMs = nowProgMs
+                        telemetryClient.offerDragUpdate(
+                            PortalTelemetryPacket(
+                                type = TelemetryType.TRANSFER_PROGRESS,
+                                sessionId = sessionId,
+                                edgeSide = _labConfig.value.edgeOrientation.wireValue,
+                                transferId = sessionId,
+                                progress = progress.overallProgress.coerceIn(0f, 1f)
+                            ),
+                            peer.ipAddress
+                        )
+                    }
 
                     _transferState.value = TransferState.Transferring(
                         peer = peer,
@@ -1723,6 +1739,17 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 haptics.onTransferCompleted()
+                telemetryClient.sendImmediate(
+                    PortalTelemetryPacket(
+                        type = TelemetryType.TRANSFER_COMPLETE,
+                        sessionId = sessionId,
+                        edgeSide = _labConfig.value.edgeOrientation.wireValue,
+                        transferId = sessionId,
+                        progress = 1.0f
+                    ),
+                    peer.ipAddress,
+                    redundantBurst = true
+                )
                 discoveryManager.broadcastAuraPathSync(
                     _auraPathState.value.copy(isActive = false, migrationProgress = 1.0f, stateToken = "COMPLETED"),
                     peer.ipAddress,
