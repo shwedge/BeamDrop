@@ -133,6 +133,12 @@ class PortalTelemetryClient(
         }
     }
 
+    fun hasConfirmedSync(peerIp: String?): Boolean = clockEstimator.hasConfirmedSync(peerIp)
+
+    fun injectTcpFallbackPacket(packet: PortalTelemetryPacket) {
+        _incomingEvents.tryEmit(packet)
+    }
+
     fun offerDragUpdate(packet: PortalTelemetryPacket, targetIp: String?) {
         if (targetIp.isNullOrBlank()) return
         dragConflatedChannel.trySend(packet to targetIp)

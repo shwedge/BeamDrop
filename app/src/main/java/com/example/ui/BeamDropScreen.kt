@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -134,6 +135,8 @@ fun BeamDropScreen(
     val showInfoDialog by viewModel.showInfoDialog.collectAsState()
     val lastReceivedFile by viewModel.lastReceivedFile.collectAsState()
     val receivedTextPopup by viewModel.receivedTextPopup.collectAsState()
+    val incomingPrompt by viewModel.incomingTransferPrompt.collectAsState()
+    val outgoingPinPrompt by viewModel.outgoingPinPrompt.collectAsState()
 
     // 1. Choose Default Save Folder Launcher (OpenDocumentTree) for received files
     val saveFolderPickerLauncher = rememberLauncherForActivityResult(
@@ -711,6 +714,97 @@ fun BeamDropScreen(
             )
         }
 
+        // Incoming Accept / Decline Confirmation Dialog (when Auto-Accept / Quick Save is OFF)
+        incomingPrompt?.let { req ->
+            AlertDialog(
+                onDismissRequest = { viewModel.resolveIncomingTransferPrompt(false) },
+                containerColor = activeTheme.cardBaseColor.copy(alpha = 0.96f),
+                shape = RoundedCornerShape(24.dp),
+                title = {
+                    Text(
+                        text = "Incoming BeamDrop",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                },
+                text = {
+                    Text(
+                        text = "${req.senderName} (${req.senderIp}) wants to send ${req.fileCount} item(s) (${com.example.model.SharableItem.formatFileSize(req.totalBytes)}).\n\nAccept into Downloads/BeamDrop?",
+                        fontSize = 13.5.sp,
+                        color = TextSecondary,
+                        lineHeight = 19.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { viewModel.resolveIncomingTransferPrompt(true) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = activeTheme.primaryAccent,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("Accept", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.resolveIncomingTransferPrompt(false) }) {
+                        Text("Decline", color = TextSecondary)
+                    }
+                }
+            )
+        }
+
+        // Outgoing Receiver Security PIN Prompt (when peer requires BEAMDROP_V2 PIN)
+        outgoingPinPrompt?.let { pinReq ->
+            var pinInput by remember(pinReq) { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { viewModel.resolveOutgoingPinPrompt(null) },
+                containerColor = activeTheme.cardBaseColor.copy(alpha = 0.96f),
+                shape = RoundedCornerShape(24.dp),
+                title = {
+                    Text(
+                        text = "Security PIN Required",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "${pinReq.peerName} requires its BeamDrop Security PIN to accept this transfer:",
+                            fontSize = 13.sp,
+                            color = TextSecondary
+                        )
+                        OutlinedTextField(
+                            value = pinInput,
+                            onValueChange = { if (it.length <= 8) pinInput = it },
+                            singleLine = true,
+                            label = { Text("Enter PIN") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { viewModel.resolveOutgoingPinPrompt(pinInput) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = activeTheme.primaryAccent,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("Unlock & Send", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.resolveOutgoingPinPrompt(null) }) {
+                        Text("Cancel", color = TextSecondary)
+                    }
+                }
+            )
+        }
+
         // Pop-up Receiver Dialog when Plain Text is received from Sender (no .txt file created)
         receivedTextPopup?.let { textPayload ->
             LaunchedEffect(textPayload) {
@@ -1022,6 +1116,7 @@ private fun SettingsTabHost(
     val quickSaveEnabled by viewModel.quickSaveEnabled.collectAsState()
     val quickSaveFavorites by viewModel.quickSaveFavorites.collectAsState()
     val requirePinEnabled by viewModel.requirePinEnabled.collectAsState()
+    val securityPin by viewModel.securityPin.collectAsState()
     val saveFolderDisplayName by viewModel.saveFolderDisplayName.collectAsState()
     val autoFinishEnabled by viewModel.autoFinishEnabled.collectAsState()
     val saveToHistoryEnabled by viewModel.saveToHistoryEnabled.collectAsState()
@@ -1041,6 +1136,8 @@ private fun SettingsTabHost(
         quickSaveEnabled = quickSaveEnabled,
         quickSaveFavorites = quickSaveFavorites,
         requirePinEnabled = requirePinEnabled,
+        securityPin = securityPin,
+        onSecurityPinChange = { viewModel.setSecurityPin(it) },
         saveFolderDisplayName = saveFolderDisplayName,
         autoFinishEnabled = autoFinishEnabled,
         saveToHistoryEnabled = saveToHistoryEnabled,

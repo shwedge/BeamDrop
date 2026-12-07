@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -82,250 +82,9 @@ namespace BeamDropWindows
         }
     }
 
-    public class TransferLogEntry
-    {
-        public string FileName { get; set; }
-        public string Direction { get; set; }
-        public string PeerName { get; set; }
-        public long SizeBytes { get; set; }
-        public double SpeedMbps { get; set; }
-        public string Status { get; set; }
-        public string SavedPath { get; set; }
-        public string Timestamp { get; set; }
-    }
+    // TransferLogEntry & ReceivedFileRecord live in HistoryStore.cs.
 
-    public class ReceivedFileRecord
-    {
-        public string Id { get; set; }
-        public string FileName { get; set; }
-        public string FilePath { get; set; }
-        public long FileSize { get; set; }
-        public string DeviceName { get; set; }
-        public string SenderIp { get; set; }
-        public DateTime Timestamp { get; set; }
-        public string FormattedDate { get { return Timestamp.ToString("MMM d, yyyy"); } }
-        public string FormattedExactTime { get { return Timestamp.ToString("hh:mm:ss tt"); } }
-        public string FormattedSize { get { return MainWindow.FormatFileSize(FileSize); } }
-    }
-
-    public static class ReceivingHistoryManager
-    {
-        private static readonly object _syncLock = new object();
-        private static List<ReceivedFileRecord> _cachedHistory = null;
-
-        public static string GetHistoryFilePath()
-        {
-            try
-            {
-                string dir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Programs", "Sajjad Hossain Mridul", "BeamDrop");
-                if (Directory.Exists(dir)) return Path.Combine(dir, "receiving_history.json");
-
-                string appData = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeamDrop");
-                if (!Directory.Exists(appData)) Directory.CreateDirectory(appData);
-                return Path.Combine(appData, "receiving_history.json");
-            }
-            catch
-            {
-                return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "receiving_history.json");
-            }
-        }
-
-        public static List<ReceivedFileRecord> LoadHistory(string downloadDir = null)
-        {
-            lock (_syncLock)
-            {
-                if (_cachedHistory != null) return _cachedHistory;
-
-                string filePath = GetHistoryFilePath();
-                _cachedHistory = new List<ReceivedFileRecord>();
-
-                if (File.Exists(filePath))
-                {
-                    try
-                    {
-                        string json = File.ReadAllText(filePath, Encoding.UTF8);
-                        _cachedHistory = DeserializeRecords(json);
-                    }
-                    catch { }
-                }
-
-                // If empty, seed from existing downloaded files so the user immediately has history
-                if (_cachedHistory.Count == 0 && !string.IsNullOrEmpty(downloadDir) && Directory.Exists(downloadDir))
-                {
-                    try
-                    {
-                        var di = new DirectoryInfo(downloadDir);
-                        var recentFiles = di.GetFiles("*", SearchOption.TopDirectoryOnly)
-                            .Where(f => !f.Name.StartsWith(".") && f.Extension != ".tmp")
-                            .OrderByDescending(f => f.LastWriteTime)
-                            .Take(25);
-
-                        foreach (var f in recentFiles)
-                        {
-                            _cachedHistory.Add(new ReceivedFileRecord
-                            {
-                                Id = "rec_" + f.CreationTime.Ticks,
-                                FileName = f.Name,
-                                FilePath = f.FullName,
-                                FileSize = f.Length,
-                                DeviceName = "Connected Device",
-                                SenderIp = "192.168.1.*",
-                                Timestamp = f.LastWriteTime
-                            });
-                        }
-
-                        if (_cachedHistory.Count > 0)
-                        {
-                            SaveHistory(_cachedHistory);
-                        }
-                    }
-                    catch { }
-                }
-
-                return _cachedHistory;
-            }
-        }
-
-        public static void AddRecord(string fileName, string filePath, long fileSize, string deviceName, string senderIp, DateTime? time = null)
-        {
-            lock (_syncLock)
-            {
-                if (_cachedHistory == null) _cachedHistory = LoadHistory();
-
-                // Prevent duplicate history cards when overwriting/receiving the exact same file path & size
-                var existing = _cachedHistory.FirstOrDefault(r =>
-                    !string.IsNullOrEmpty(filePath) &&
-                    string.Equals(r.FilePath, filePath, StringComparison.OrdinalIgnoreCase) &&
-                    r.FileSize == fileSize);
-                if (existing != null)
-                {
-                    _cachedHistory.Remove(existing);
-                }
-
-                var rec = new ReceivedFileRecord
-                {
-                    Id = "rec_" + DateTime.UtcNow.Ticks,
-                    FileName = fileName,
-                    FilePath = filePath,
-                    FileSize = fileSize,
-                    DeviceName = !string.IsNullOrEmpty(deviceName) ? deviceName : "Remote Peer",
-                    SenderIp = !string.IsNullOrEmpty(senderIp) ? senderIp : "127.0.0.1",
-                    Timestamp = time ?? DateTime.Now
-                };
-
-                _cachedHistory.Insert(0, rec);
-                if (_cachedHistory.Count > 150)
-                {
-                    _cachedHistory = _cachedHistory.Take(150).ToList();
-                }
-
-                SaveHistory(_cachedHistory);
-            }
-        }
-
-        public static void ClearHistory()
-        {
-            lock (_syncLock)
-            {
-                if (_cachedHistory == null) _cachedHistory = new List<ReceivedFileRecord>();
-                _cachedHistory.Clear();
-                SaveHistory(_cachedHistory);
-            }
-        }
-
-        public static void SaveHistory(List<ReceivedFileRecord> records)
-        {
-            try
-            {
-                string filePath = GetHistoryFilePath();
-                string dir = Path.GetDirectoryName(filePath);
-                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-
-                string json = SerializeRecords(records);
-                File.WriteAllText(filePath, json, Encoding.UTF8);
-            }
-            catch { }
-        }
-
-        private static string SerializeRecords(List<ReceivedFileRecord> list)
-        {
-            var sb = new StringBuilder();
-            sb.AppendLine("[");
-            for (int i = 0; i < list.Count; i++)
-            {
-                var r = list[i];
-                sb.AppendLine("  {");
-                sb.AppendLine(string.Format("    \"id\": \"{0}\",", EscapeJson(r.Id)));
-                sb.AppendLine(string.Format("    \"fileName\": \"{0}\",", EscapeJson(r.FileName)));
-                sb.AppendLine(string.Format("    \"filePath\": \"{0}\",", EscapeJson(r.FilePath)));
-                sb.AppendLine(string.Format("    \"fileSize\": {0},", r.FileSize));
-                sb.AppendLine(string.Format("    \"deviceName\": \"{0}\",", EscapeJson(r.DeviceName)));
-                sb.AppendLine(string.Format("    \"senderIp\": \"{0}\",", EscapeJson(r.SenderIp)));
-                sb.AppendLine(string.Format("    \"timestamp\": \"{0}\"", r.Timestamp.ToString("yyyy-MM-ddTHH:mm:ss")));
-                sb.Append("  }");
-                if (i < list.Count - 1) sb.Append(",");
-                sb.AppendLine();
-            }
-            sb.AppendLine("]");
-            return sb.ToString();
-        }
-
-        private static List<ReceivedFileRecord> DeserializeRecords(string json)
-        {
-            var list = new List<ReceivedFileRecord>();
-            if (string.IsNullOrEmpty(json)) return list;
-
-            var matches = System.Text.RegularExpressions.Regex.Matches(json, @"\{[^{}]*\}");
-            foreach (System.Text.RegularExpressions.Match m in matches)
-            {
-                string block = m.Value;
-                var rec = new ReceivedFileRecord();
-                rec.Id = ExtractJsonVal(block, "id");
-                rec.FileName = ExtractJsonVal(block, "fileName");
-                rec.FilePath = ExtractJsonVal(block, "filePath");
-                if (!string.IsNullOrEmpty(rec.FilePath))
-                {
-                    rec.FilePath = System.Text.RegularExpressions.Regex.Replace(rec.FilePath, @"\\{2,}", @"\");
-                }
-                long size;
-                if (long.TryParse(ExtractJsonVal(block, "fileSize"), out size)) rec.FileSize = size;
-                rec.DeviceName = ExtractJsonVal(block, "deviceName");
-                rec.SenderIp = ExtractJsonVal(block, "senderIp");
-                DateTime dt;
-                if (DateTime.TryParse(ExtractJsonVal(block, "timestamp"), out dt))
-                    rec.Timestamp = dt;
-                else
-                    rec.Timestamp = DateTime.Now;
-
-                if (!string.IsNullOrEmpty(rec.FileName))
-                {
-                    list.Add(rec);
-                }
-            }
-            return list;
-        }
-
-        private static string ExtractJsonVal(string block, string key)
-        {
-            var strMatch = System.Text.RegularExpressions.Regex.Match(block, "\"" + key + "\"\\s*:\\s*\"((?:\\\\\"|[^\"])*)\"");
-            if (strMatch.Success)
-            {
-                string raw = strMatch.Groups[1].Value;
-                return raw.Replace("\\\"", "\"").Replace("\\\\", "\\").Replace("\\n", "\n").Replace("\\r", "\r").Trim();
-            }
-            var numMatch = System.Text.RegularExpressions.Regex.Match(block, "\"" + key + "\"\\s*:\\s*([^\"\\r\\n,}]+)");
-            return numMatch.Success ? numMatch.Groups[1].Value.Trim() : "";
-        }
-
-        private static string EscapeJson(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r");
-        }
-    }
+    // ReceivingHistoryManager lives in HistoryStore.cs.
 
     /// <summary>
     /// Shared cross-platform animation state between Android and Windows that drives the
@@ -367,117 +126,7 @@ namespace BeamDropWindows
     }
 
 
-    public class BeamDropSettings
-    {
-        public string DownloadDir { get; set; }
-        public string DeviceName { get; set; }
-        public bool IsDarkMode { get; set; }
-        public bool RunOnStartup { get; set; }
-        public bool MinimizeToTray { get; set; }
-        public bool SoundChimeOnComplete { get; set; }
-        public bool AutoAcceptFiles { get; set; }
-        public bool TurboSpeedMode { get; set; }
-        public bool AnimationsEnabled { get; set; }
-        public bool AutoFinishEnabled { get; set; }
-        public string ThemeMode { get; set; }
-        public string ColorTheme { get; set; }
-
-        public BeamDropSettings()
-        {
-            DownloadDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "BeamDrop");
-            DeviceName = Environment.MachineName;
-            IsDarkMode = true;
-            RunOnStartup = false;
-            MinimizeToTray = true;
-            SoundChimeOnComplete = true;
-            AutoAcceptFiles = true;
-            TurboSpeedMode = true;
-            AnimationsEnabled = true;
-            AutoFinishEnabled = true;
-            ThemeMode = "Dark";
-            ColorTheme = "LocalSend";
-        }
-
-        private static string GetConfigPath()
-        {
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string dir = Path.Combine(appData, "BeamDrop");
-            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-            return Path.Combine(dir, "settings.json");
-        }
-
-        public static BeamDropSettings Load()
-        {
-            var s = new BeamDropSettings();
-            try
-            {
-                string path = GetConfigPath();
-                if (File.Exists(path))
-                {
-                    string json = File.ReadAllText(path, Encoding.UTF8);
-                    s.DownloadDir = ExtractJsonString(json, "DownloadDir", s.DownloadDir);
-                    s.DeviceName = ExtractJsonString(json, "DeviceName", s.DeviceName);
-                    s.IsDarkMode = ExtractJsonBool(json, "IsDarkMode", s.IsDarkMode);
-                    s.RunOnStartup = ExtractJsonBool(json, "RunOnStartup", s.RunOnStartup);
-                    s.MinimizeToTray = ExtractJsonBool(json, "MinimizeToTray", s.MinimizeToTray);
-                    s.SoundChimeOnComplete = ExtractJsonBool(json, "SoundChimeOnComplete", s.SoundChimeOnComplete);
-                    s.AutoAcceptFiles = ExtractJsonBool(json, "AutoAcceptFiles", s.AutoAcceptFiles);
-                    s.TurboSpeedMode = ExtractJsonBool(json, "TurboSpeedMode", s.TurboSpeedMode);
-                    s.AnimationsEnabled = ExtractJsonBool(json, "AnimationsEnabled", s.AnimationsEnabled);
-                    s.AutoFinishEnabled = ExtractJsonBool(json, "AutoFinishEnabled", s.AutoFinishEnabled);
-                    s.ThemeMode = ExtractJsonString(json, "ThemeMode", s.ThemeMode);
-                    s.ColorTheme = ExtractJsonString(json, "ColorTheme", s.ColorTheme);
-                }
-            }
-            catch { }
-            return s;
-        }
-
-        public void Save()
-        {
-            try
-            {
-                string path = GetConfigPath();
-                var sb = new StringBuilder();
-                sb.AppendLine("{");
-                sb.AppendLine(string.Format("  \"DownloadDir\": \"{0}\",", EscapeJson(DownloadDir)));
-                sb.AppendLine(string.Format("  \"DeviceName\": \"{0}\",", EscapeJson(DeviceName)));
-                sb.AppendLine(string.Format("  \"IsDarkMode\": {0},", IsDarkMode.ToString().ToLowerInvariant()));
-                sb.AppendLine(string.Format("  \"RunOnStartup\": {0},", RunOnStartup.ToString().ToLowerInvariant()));
-                sb.AppendLine(string.Format("  \"MinimizeToTray\": {0},", MinimizeToTray.ToString().ToLowerInvariant()));
-                sb.AppendLine(string.Format("  \"SoundChimeOnComplete\": {0},", SoundChimeOnComplete.ToString().ToLowerInvariant()));
-                sb.AppendLine(string.Format("  \"AutoAcceptFiles\": {0},", AutoAcceptFiles.ToString().ToLowerInvariant()));
-                sb.AppendLine(string.Format("  \"TurboSpeedMode\": {0},", TurboSpeedMode.ToString().ToLowerInvariant()));
-                sb.AppendLine(string.Format("  \"AnimationsEnabled\": {0},", AnimationsEnabled.ToString().ToLowerInvariant()));
-                sb.AppendLine(string.Format("  \"AutoFinishEnabled\": {0},", AutoFinishEnabled.ToString().ToLowerInvariant()));
-                sb.AppendLine(string.Format("  \"ThemeMode\": \"{0}\",", EscapeJson(ThemeMode)));
-                sb.AppendLine(string.Format("  \"ColorTheme\": \"{0}\"", EscapeJson(ColorTheme)));
-                sb.AppendLine("}");
-                File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
-            }
-            catch { }
-        }
-
-        private static string EscapeJson(string val)
-        {
-            if (val == null) return "";
-            return val.Replace("\\", "\\\\").Replace("\"", "\\\"");
-        }
-
-        private static string ExtractJsonString(string json, string key, string fallback)
-        {
-            string pattern = "\"" + key + "\"\\s*:\\s*\"([^\"]*)\"";
-            var m = Regex.Match(json, pattern);
-            return m.Success ? m.Groups[1].Value.Replace("\\\\", "\\") : fallback;
-        }
-
-        private static bool ExtractJsonBool(string json, string key, bool fallback)
-        {
-            string pattern = "\"" + key + "\"\\s*:\\s*(true|false)";
-            var m = Regex.Match(json, pattern, RegexOptions.IgnoreCase);
-            return m.Success ? bool.Parse(m.Groups[1].Value) : fallback;
-        }
-    }
+    // BeamDropSettings lives in SettingsStore.cs.
 
     public class PromptInputDialog : Window
     {
@@ -1609,6 +1258,8 @@ namespace BeamDropWindows
 
         private readonly ConcurrentDictionary<string, PeerNode> _peers = new ConcurrentDictionary<string, PeerNode>();
         private readonly List<string> _stagedFiles = new List<string>();
+        private readonly Dictionary<string, string> _stagedRelativePaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private TransferEngine _transferEngine;
         private readonly List<TransferLogEntry> _history = new List<TransferLogEntry>();
         private Grid _historyOverlayHost;
         private Border _historyScrim;
@@ -2121,6 +1772,7 @@ namespace BeamDropWindows
 
                 try { if (inClient != null) inClient.Close(); } catch { }
                 try { if (outClient != null) outClient.Close(); } catch { }
+                try { if (_transferEngine != null) _transferEngine.CancelActiveSession(); } catch { }
             }
 
             if (initiatedLocally && !string.IsNullOrEmpty(peerIp))
@@ -2929,6 +2581,8 @@ namespace BeamDropWindows
             var receiveCard = CreateSettingsSectionCard("Storage & Downloads", out receiveRows);
             AddSettingsFolderRow(receiveRows, "Save to folder", _downloadDir);
             AddSettingsToggleRow(receiveRows, "Auto-Accept incoming files without prompt", _settings.AutoAcceptFiles, val => { _settings.AutoAcceptFiles = val; _settings.Save(); });
+            AddSettingsToggleRow(receiveRows, "Require 4-digit PIN for incoming transfers", _settings.RequirePin, val => { _settings.RequirePin = val; _settings.Save(); });
+            AddSettingsPinRow(receiveRows, "Security PIN Code");
             stack.Children.Add(receiveCard);
 
             // 3. Device & Network Card
@@ -2965,7 +2619,7 @@ namespace BeamDropWindows
             AddSettingsBadgeRow(pubRows, "Publisher", "Sajjad Hossain Mridul");
             AddSettingsBadgeRow(pubRows, "Contact Email", "sajjadtheacid@gmail.com");
             AddSettingsBadgeRow(pubRows, "Product Name", "BeamDrop Continuity for Windows");
-            AddSettingsBadgeRow(pubRows, "Version", "2.5.0.0 (64-bit Native WPF)");
+            AddSettingsBadgeRow(pubRows, "Version", "2.5.5.0 (64-bit Native WPF)");
             AddSettingsBadgeRow(pubRows, "OS Trust Status", "Verified Windows 10/11 Authenticode Signature");
             stack.Children.Add(pubCard);
 
@@ -3888,9 +3542,10 @@ namespace BeamDropWindows
                 foreach (var path in _stagedFiles.Take(5))
                 {
                     string fname = Path.GetFileName(path);
+                    string relDisplay = _stagedRelativePaths.ContainsKey(path) ? _stagedRelativePaths[path] : fname;
                     string displayLabel = fname.StartsWith("__BEAMDROP_PLAIN_TEXT__")
                         ? "• Plain Text Snippet (Receiver Copy Pop-up)"
-                        : "• " + fname;
+                        : "• " + relDisplay;
                     var itemRow = new TextBlock
                     {
                         Text = displayLabel,
@@ -4025,6 +3680,7 @@ namespace BeamDropWindows
         private void ClearStagedSelection()
         {
             _stagedFiles.Clear();
+            _stagedRelativePaths.Clear();
             RefreshStagedSelectionUi();
         }
 
@@ -4230,6 +3886,42 @@ namespace BeamDropWindows
             await ExecuteSendFilesAsync(peer, filesToSend);
         }
 
+        private void SendCriticalPortalEvent(PortalTelemetryPacket pkt, string peerIp)
+        {
+            if (pkt == null || string.IsNullOrEmpty(peerIp)) return;
+            if (_telemetryChannel != null)
+            {
+                _telemetryChannel.SendUnicast(pkt, peerIp);
+            }
+            if (_telemetryChannel == null || !_telemetryChannel.HasConfirmedSync(peerIp))
+            {
+                TransferEngine.SendTcpControlPacketAsync(peerIp, TCP_PORT, pkt);
+            }
+        }
+
+        private Task<string> PromptOutgoingPinOnUiAsync(string peerName)
+        {
+            var tcs = new TaskCompletionSource<string>();
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    var dlg = new PromptInputDialog(
+                        "Security PIN Required",
+                        string.Format("{0} requires a Security PIN to accept this transfer:", peerName),
+                        "",
+                        _isDarkMode);
+                    dlg.Owner = this;
+                    tcs.TrySetResult(dlg.ShowDialog() == true ? (dlg.InputText ?? "").Trim() : null);
+                }
+                catch
+                {
+                    tcs.TrySetResult(null);
+                }
+            }));
+            return tcs.Task;
+        }
+
         private async Task ExecuteSendFilesAsync(PeerNode peer, List<string> files)
         {
             if (_isTransferring)
@@ -4248,147 +3940,94 @@ namespace BeamDropWindows
                 token = _activeTransferCts.Token;
             }
 
-            long totalBytes = files.Sum(f => new FileInfo(f).Length);
-            long sentBytes = 0;
+            var sendItems = new List<OutgoingSendItem>(files.Count);
+            long totalBytes = 0;
+            for (int i = 0; i < files.Count; i++)
+            {
+                string fpath = files[i];
+                if (!File.Exists(fpath)) continue;
+                totalBytes += new FileInfo(fpath).Length;
+                string relWire = _stagedRelativePaths.ContainsKey(fpath) ? _stagedRelativePaths[fpath] : Path.GetFileName(fpath);
+                bool isSnippet = Path.GetFileName(fpath).StartsWith("__BEAMDROP_PLAIN_TEXT__");
+                sendItems.Add(new OutgoingSendItem
+                {
+                    LocalFilePath = fpath,
+                    RelativeWirePath = relWire,
+                    IsPlainTextSnippet = isSnippet
+                });
+            }
+            if (sendItems.Count == 0) return;
+
             var sw = Stopwatch.StartNew();
             string sessionId = "aura_win_" + (DateTime.Now.Ticks % 1000000);
+            string firstSendFileName = Path.GetFileName(sendItems[0].LocalFilePath);
 
             _auraPathState.IsActive = true;
             _auraPathState.SessionId = sessionId;
             _auraPathState.SourceDeviceName = _deviceName;
             _auraPathState.TargetDeviceName = peer.Name;
-            _auraPathState.FileName = Path.GetFileName(files[0]);
+            _auraPathState.FileName = firstSendFileName;
             _auraPathState.MigrationProgress = 0.03;
             _auraPathState.SpeedMbps = 0.0;
             _auraPathState.IsOutgoing = true;
             BroadcastAuraPathSync(peer.Ip, "START");
-            string firstSendFileName = Path.GetFileName(files[0]);
-            if (_telemetryChannel != null)
+
+            long clockOffset = _telemetryChannel != null ? _telemetryChannel.GetClockOffsetMs(peer.Ip) : 0L;
+            var commitPkt = new PortalTelemetryPacket
             {
-                var commitPkt = new PortalTelemetryPacket
-                {
-                    Type = "TRANSFER_COMMIT",
-                    SessionId = sessionId,
-                    TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
-                    EdgeSide = _labConfig.EdgeSide,
-                    TransferId = sessionId,
-                    TriggerAtMs = PortalTelemetrySideChannel.UnixNowMs() + _telemetryChannel.GetClockOffsetMs(peer.Ip) + 25L,
-                    YNorm = 0.5,
-                    VelocityXNorm = 1.65,
-                    VelocityYNorm = 0.0,
-                    FileName = firstSendFileName,
-                    ItemCount = files.Count
-                };
-                _telemetryChannel.SendUnicast(commitPkt, peer.Ip);
-            }
+                Type = "TRANSFER_COMMIT",
+                SessionId = sessionId,
+                TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                EdgeSide = _labConfig.EdgeSide,
+                TransferId = sessionId,
+                TriggerAtMs = PortalTelemetrySideChannel.UnixNowMs() + clockOffset + 25L,
+                YNorm = 0.5,
+                VelocityXNorm = 1.65,
+                VelocityYNorm = 0.0,
+                FileName = firstSendFileName,
+                ItemCount = sendItems.Count
+            };
+            SendCriticalPortalEvent(commitPkt, peer.Ip);
 
             ShowTransferOverlay("Beaming to " + peer.Name, firstSendFileName, 0.0, 0.0);
 
             bool transferSuccessful = false;
+            int progressCounter = 0;
             try
             {
-                await Task.Run(async () =>
-                {
-                    using (var client = new TcpClient())
+                if (_transferEngine == null) throw new InvalidOperationException("Transfer engine is not initialized.");
+                int targetPort = peer.Port > 0 ? peer.Port : TCP_PORT;
+                transferSuccessful = await _transferEngine.SendBatchAsync(
+                    peer.Ip,
+                    targetPort,
+                    peer.Name,
+                    sendItems,
+                    true,
+                    (activeFile, prog, mbps) =>
                     {
-                        lock (_transferLock)
+                        progressCounter++;
+                        _auraPathState.FileName = activeFile;
+                        _auraPathState.MigrationProgress = prog;
+                        _auraPathState.SpeedMbps = mbps;
+                        if (progressCounter == 1 || progressCounter % 6 == 0)
                         {
-                            _activeOutgoingTcpClient = client;
-                        }
-                        client.NoDelay = true;
-                        client.SendBufferSize = 4 * 1024 * 1024;
-                        client.ReceiveBufferSize = 4 * 1024 * 1024;
-                        await client.ConnectAsync(peer.Ip, peer.Port);
-                        using (var stream = client.GetStream())
-                        {
-                            var header = string.Format("BEAMDROP_V1|{0}|{1}|{2}|{3}\n", _deviceName, files.Count, totalBytes, _auraPathState.FlowDirection ?? "TOP");
-                            var headerBytes = Encoding.UTF8.GetBytes(header);
-                            await stream.WriteAsync(headerBytes, 0, headerBytes.Length, token);
-
-                            int chunkSize = (_settings != null && _settings.TurboSpeedMode) ? (1024 * 1024) : 65536;
-                            byte[] buffer = new byte[chunkSize];
-                            for (int i = 0; i < files.Count; i++)
+                            BroadcastAuraPathSync(peer.Ip, "MIGRATING");
+                            if (_telemetryChannel != null)
                             {
-                                if (token.IsCancellationRequested || _isTransferCancelled)
+                                _telemetryChannel.SendUnicast(new PortalTelemetryPacket
                                 {
-                                    throw new OperationCanceledException("Transfer cancelled");
-                                }
-
-                                var fi = new FileInfo(files[i]);
-                                bool isPlainText = fi.Name.StartsWith("__BEAMDROP_PLAIN_TEXT__");
-                                string fileHeader;
-                                if (isPlainText && fi.Length <= 4096)
-                                {
-                                    fileHeader = string.Format("FILE|__BEAMDROP_PLAIN_TEXT__|{0}|text/plain;beamdrop-raw\n", fi.Length);
-                                }
-                                else
-                                {
-                                    string outName = isPlainText ? string.Format("Pasted_Text_{0}.txt", DateTime.Now.ToString("yyyyMMdd_HHmmss")) : fi.Name;
-                                    fileHeader = string.Format("FILE|{0}|{1}|application/octet-stream\n", outName, fi.Length);
-                                }
-                                var fhBytes = Encoding.UTF8.GetBytes(fileHeader);
-                                await stream.WriteAsync(fhBytes, 0, fhBytes.Length, token);
-
-                                using (var fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, chunkSize, FileOptions.SequentialScan | FileOptions.Asynchronous))
-                                {
-                                    int read;
-                                    int chunkCount = 0;
-                                    while ((read = await fs.ReadAsync(buffer, 0, buffer.Length, token)) > 0)
-                                    {
-                                        if (token.IsCancellationRequested || _isTransferCancelled)
-                                        {
-                                            throw new OperationCanceledException("Transfer cancelled");
-                                        }
-
-                                        chunkCount++;
-                                        if (chunkCount % 16 == 0 && stream.DataAvailable)
-                                        {
-                                            byte[] checkBuf = new byte[128];
-                                            int cr = await stream.ReadAsync(checkBuf, 0, checkBuf.Length, token);
-                                            if (cr > 0)
-                                            {
-                                                string reply = Encoding.UTF8.GetString(checkBuf, 0, cr);
-                                                if (reply.Contains("CANCEL"))
-                                                {
-                                                    throw new OperationCanceledException("Cancelled by receiver");
-                                                }
-                                            }
-                                        }
-
-                                        await stream.WriteAsync(buffer, 0, read, token);
-                                        sentBytes += read;
-                                        double elapsedSec = Math.Max(0.05, sw.Elapsed.TotalSeconds);
-                                        double mbps = (sentBytes / (1024.0 * 1024.0)) / elapsedSec;
-                                        double prog = totalBytes > 0 ? (double)sentBytes / totalBytes : 1.0;
-                                        _auraPathState.FileName = fi.Name;
-                                        _auraPathState.MigrationProgress = prog;
-                                        _auraPathState.SpeedMbps = mbps;
-                                        BroadcastAuraPathSync(peer.Ip, "MIGRATING");
-                                        if (_telemetryChannel != null && (chunkCount == 1 || chunkCount % 6 == 0))
-                                        {
-                                            _telemetryChannel.SendUnicast(new PortalTelemetryPacket
-                                            {
-                                                Type = "TRANSFER_PROGRESS",
-                                                SessionId = sessionId,
-                                                TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
-                                                EdgeSide = _labConfig.EdgeSide,
-                                                TransferId = sessionId,
-                                                Progress = prog
-                                            }, peer.Ip);
-                                        }
-                                        UpdateTransferOverlay(fi.Name, prog, mbps);
-                                    }
-                                }
+                                    Type = "TRANSFER_PROGRESS",
+                                    SessionId = sessionId,
+                                    TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                                    EdgeSide = _labConfig.EdgeSide,
+                                    TransferId = sessionId,
+                                    Progress = prog
+                                }, peer.Ip);
                             }
-                            await stream.FlushAsync(token);
                         }
-                    }
-                }, token);
-
-                if (!_isTransferCancelled && !token.IsCancellationRequested)
-                {
-                    transferSuccessful = true;
-                }
+                        UpdateTransferOverlay(activeFile, prog, mbps);
+                    },
+                    token);
             }
             catch (OperationCanceledException)
             {
@@ -4398,7 +4037,7 @@ namespace BeamDropWindows
             catch (Exception ex)
             {
                 BroadcastAuraPathSync(peer.Ip, "CANCELLED");
-                if (!_isTransferCancelled && !(ex is OperationCanceledException))
+                if (!_isTransferCancelled)
                 {
                     MessageBox.Show(this, "Transfer failed: " + ex.Message, "BeamDrop Error", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
@@ -4412,20 +4051,20 @@ namespace BeamDropWindows
                 HideTransferOverlay();
             }
 
-            if (transferSuccessful)
+            if (transferSuccessful && !_isTransferCancelled && !token.IsCancellationRequested)
             {
                 double finalSpeed = (totalBytes / (1024.0 * 1024.0)) / Math.Max(0.05, sw.Elapsed.TotalSeconds);
-                foreach (var f in files)
+                foreach (var si in sendItems)
                 {
                     _history.Insert(0, new TransferLogEntry
                     {
-                        FileName = Path.GetFileName(f),
+                        FileName = Path.GetFileName(si.LocalFilePath),
                         Direction = "SENT",
                         PeerName = peer.Name,
-                        SizeBytes = new FileInfo(f).Length,
+                        SizeBytes = new FileInfo(si.LocalFilePath).Length,
                         SpeedMbps = finalSpeed,
                         Status = "COMPLETED",
-                        SavedPath = f,
+                        SavedPath = si.LocalFilePath,
                         Timestamp = DateTime.Now.ToString("HH:mm:ss")
                     });
                 }
@@ -4433,23 +4072,20 @@ namespace BeamDropWindows
                 _auraPathState.MigrationProgress = 1.0;
                 _auraPathState.IsActive = false;
                 BroadcastAuraPathSync(peer.Ip, "COMPLETED");
-                if (_telemetryChannel != null)
+                SendCriticalPortalEvent(new PortalTelemetryPacket
                 {
-                    _telemetryChannel.SendUnicast(new PortalTelemetryPacket
-                    {
-                        Type = "TRANSFER_COMPLETE",
-                        SessionId = sessionId,
-                        TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
-                        EdgeSide = _labConfig.EdgeSide,
-                        TransferId = sessionId,
-                        Progress = 1.0
-                    }, peer.Ip);
-                }
+                    Type = "TRANSFER_COMPLETE",
+                    SessionId = sessionId,
+                    TimestampMs = PortalTelemetrySideChannel.UnixNowMs(),
+                    EdgeSide = _labConfig.EdgeSide,
+                    TransferId = sessionId,
+                    Progress = 1.0
+                }, peer.Ip);
 
                 ClearStagedSelection();
-                string firstFile = files.FirstOrDefault();
-                string displayTitle = files.Count > 1 ? string.Format("{0} Files Sent!", files.Count) : "File Sent!";
-                string displayName = files.Count > 1 ? string.Format("{0} files", files.Count) : Path.GetFileName(firstFile);
+                string firstFile = sendItems[0].LocalFilePath;
+                string displayTitle = sendItems.Count > 1 ? string.Format("{0} Files Sent!", sendItems.Count) : "File Sent!";
+                string displayName = sendItems.Count > 1 ? string.Format("{0} files", sendItems.Count) : Path.GetFileName(firstFile);
                 ShowCompletionToast(displayTitle, string.Format("Delivered to {0}", peer.Name), displayName, totalBytes, firstFile);
                 PlayCompletionChime();
             }
@@ -4514,18 +4150,28 @@ namespace BeamDropWindows
 
         private void OnPickFolderClicked()
         {
-            var dlg = new OpenFileDialog
+            string selectedFolder = ModernFolderPicker.Show(this, "Select folder to beam (preserves subfolder structure)", _downloadDir);
+            if (string.IsNullOrEmpty(selectedFolder) || !Directory.Exists(selectedFolder)) return;
+
+            string trimmedRoot = selectedFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string rootFolderName = Path.GetFileName(trimmedRoot);
+            if (string.IsNullOrEmpty(rootFolderName)) rootFolderName = "SharedFolder";
+
+            try
             {
-                Multiselect = true,
-                Title = "Select files inside folder to send"
-            };
-            if (dlg.ShowDialog(this) == true)
-            {
-                foreach (var f in dlg.FileNames)
+                var allFiles = Directory.GetFiles(trimmedRoot, "*", SearchOption.AllDirectories);
+                foreach (var fullPath in allFiles)
                 {
-                    if (!_stagedFiles.Contains(f)) _stagedFiles.Add(f);
+                    string relInside = fullPath.Substring(trimmedRoot.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    string wirePath = (rootFolderName + "/" + relInside).Replace('\\', '/');
+                    _stagedRelativePaths[fullPath] = wirePath;
+                    if (!_stagedFiles.Contains(fullPath)) _stagedFiles.Add(fullPath);
                 }
                 RefreshStagedSelectionUi();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Could not stage folder: " + ex.Message, "BeamDrop", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
@@ -4572,13 +4218,13 @@ namespace BeamDropWindows
                     if (trimmed.Length <= 500)
                     {
                         var tmp = Path.Combine(Path.GetTempPath(), "__BEAMDROP_PLAIN_TEXT__" + (DateTime.Now.Ticks % 100000) + ".txt");
-                        File.WriteAllText(tmp, trimmed, Encoding.UTF8);
+                        File.WriteAllText(tmp, trimmed, new UTF8Encoding(false));
                         _stagedFiles.Add(tmp);
                     }
                     else
                     {
                         var tmp = Path.Combine(Path.GetTempPath(), "BeamText_" + (DateTime.Now.Ticks % 100000) + ".txt");
-                        File.WriteAllText(tmp, trimmed, Encoding.UTF8);
+                        File.WriteAllText(tmp, trimmed, new UTF8Encoding(false));
                         _stagedFiles.Add(tmp);
                     }
                     RefreshStagedSelectionUi();
@@ -4608,13 +4254,13 @@ namespace BeamDropWindows
                     if (txt.Length <= 500)
                     {
                         var tmp = Path.Combine(Path.GetTempPath(), "__BEAMDROP_PLAIN_TEXT__" + (DateTime.Now.Ticks % 100000) + ".txt");
-                        File.WriteAllText(tmp, txt, Encoding.UTF8);
+                        File.WriteAllText(tmp, txt, new UTF8Encoding(false));
                         _stagedFiles.Add(tmp);
                     }
                     else
                     {
                         var tmp = Path.Combine(Path.GetTempPath(), "Clipboard_" + (DateTime.Now.Ticks % 100000) + ".txt");
-                        File.WriteAllText(tmp, txt, Encoding.UTF8);
+                        File.WriteAllText(tmp, txt, new UTF8Encoding(false));
                         _stagedFiles.Add(tmp);
                     }
                     RefreshStagedSelectionUi();
@@ -4750,14 +4396,148 @@ namespace BeamDropWindows
             EnsureWindowsFirewallRules(false);
             _telemetryChannel = new PortalTelemetrySideChannel(() => _localIp, HandleIncomingTelemetryPacket);
             _telemetryChannel.Start();
-            Task.Run(() => RunTcpServerLoopAsync(token), token);
+
+            _transferEngine = new TransferEngine(TCP_PORT)
+            {
+                DeviceIdProvider = () => _deviceId,
+                DeviceNameProvider = () => _deviceName,
+                DownloadDirProvider = () => _downloadDir,
+                AutoAcceptProvider = () => _settings == null || _settings.AutoAcceptFiles,
+                RequirePinProvider = () => _settings != null && _settings.RequirePin,
+                SecurityPinProvider = () => _settings != null ? _settings.SecurityPin : "2026",
+                TurboModeProvider = () => _settings != null && _settings.TurboSpeedMode,
+                FlowDirectionProvider = () => _auraPathState.FlowDirection ?? "TOP",
+                OnPromptOutgoingPinAsync = PromptOutgoingPinOnUiAsync,
+                OnPeerPingDiscovered = (id, name, ip, port, pType) => RegisterDiscoveredPeer(id, name, ip, port, pType),
+                OnPeerLeft = (byeId, byeIp) =>
+                {
+                    PeerNode removed;
+                    var byIp = _peers.Values.FirstOrDefault(p => p.Ip == byeIp || p.Id == byeId);
+                    if (byIp != null && _peers.TryRemove(byIp.Id, out removed))
+                    {
+                        RefreshPeersListUi();
+                    }
+                },
+                OnRemoteCancelRequested = peerName => CancelActiveTransfer(initiatedLocally: false),
+                OnTcpControlPacket = pkt =>
+                {
+                    if (_telemetryChannel != null) _telemetryChannel.InjectTcpFallbackPacket(pkt);
+                },
+                OnIncomingFlowDirection = dir => { _auraPathState.FlowDirection = dir; },
+                OnConfirmIncomingTransferAsync = (senderName, senderIp, count, totalBytes) =>
+                {
+                    var tcs = new TaskCompletionSource<bool>();
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        try
+                        {
+                            var ans = MessageBox.Show(
+                                this,
+                                string.Format("{0} ({1}) wants to send {2} item(s) ({3}).\n\nSave into {4}?",
+                                    senderName, senderIp, count, FormatFileSize(totalBytes), _downloadDir),
+                                "BeamDrop Incoming Transfer",
+                                MessageBoxButton.YesNo,
+                                MessageBoxImage.Question);
+                            tcs.TrySetResult(ans == MessageBoxResult.Yes);
+                        }
+                        catch
+                        {
+                            tcs.TrySetResult(false);
+                        }
+                    }));
+                    return tcs.Task;
+                },
+                OnIncomingStarted = (senderName, senderIp, count, totalBytes) =>
+                {
+                    lock (_transferLock)
+                    {
+                        _isTransferCancelled = false;
+                        _activeTransferPeerIp = senderIp;
+                        _activeTransferPeerName = senderName;
+                    }
+                    RegisterDiscoveredPeer("peer_" + senderIp, senderName, senderIp, TCP_PORT, "PHONE");
+                    ShowTransferOverlay("Receiving from " + senderName, "Incoming file...", 0.0, 0.0);
+                },
+                OnIncomingProgress = (fname, prog, mbps) =>
+                {
+                    UpdateTransferOverlay(fname, prog, mbps);
+                    if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferProgress(prog);
+                },
+                OnIncomingAborted = () =>
+                {
+                    HideTransferOverlay();
+                },
+                OnPlainTextReceived = (senderName, senderIp, textContent) =>
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        ShowReceivedPlainTextWindow(senderName, textContent);
+                    }));
+                    int byteLen = Encoding.UTF8.GetByteCount(textContent);
+                    string snippetPreview = textContent.Length > 35
+                        ? textContent.Substring(0, 35).Replace("\r", " ").Replace("\n", " ") + "..."
+                        : textContent.Replace("\r", " ").Replace("\n", " ");
+                    var entry = new TransferLogEntry
+                    {
+                        FileName = "Plain Text: " + snippetPreview,
+                        Direction = "RECEIVED",
+                        PeerName = senderName,
+                        SizeBytes = byteLen,
+                        SpeedMbps = 0,
+                        Status = "COPIED",
+                        SavedPath = "",
+                        Timestamp = DateTime.Now.ToString("HH:mm:ss")
+                    };
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        _history.Insert(0, entry);
+                        PlayCompletionChime();
+                    }));
+                    ReceivingHistoryManager.AddRecord("Plain Text: " + snippetPreview, textContent, byteLen, senderName, senderIp, DateTime.Now);
+                },
+                OnIncomingCompleted = summary =>
+                {
+                    if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferComplete();
+                    HideTransferOverlay();
+                    var rxEntries = new List<TransferLogEntry>();
+                    foreach (var cf in summary.CompletedFiles)
+                    {
+                        rxEntries.Add(new TransferLogEntry
+                        {
+                            FileName = cf.Item1,
+                            Direction = "RECEIVED",
+                            PeerName = summary.SenderName,
+                            SizeBytes = cf.Item3,
+                            SpeedMbps = summary.SpeedMbps,
+                            Status = "COMPLETED",
+                            SavedPath = cf.Item2,
+                            Timestamp = DateTime.Now.ToString("HH:mm:ss")
+                        });
+                        ReceivingHistoryManager.AddRecord(cf.Item1, cf.Item2, cf.Item3, summary.SenderName, summary.SenderIp, DateTime.Now);
+                    }
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        for (int idx = 0; idx < rxEntries.Count; idx++) _history.Insert(0, rxEntries[idx]);
+                        if (_isHistoryOpen) RefreshHistoryListUi();
+                    }));
+                    if (summary.CompletedFiles.Count > 0)
+                    {
+                        var lastFileTuple = summary.CompletedFiles[summary.CompletedFiles.Count - 1];
+                        string displayTitle = summary.CompletedFiles.Count > 1 ? string.Format("{0} Files Received!", summary.CompletedFiles.Count) : "File Received!";
+                        string displayName = summary.CompletedFiles.Count > 1 ? string.Format("{0} files ({1})", summary.CompletedFiles.Count, FormatFileSize(summary.TotalReceivedBytes)) : lastFileTuple.Item1;
+                        ShowCompletionToast(displayTitle, string.Format("Received from {0}", summary.SenderName), displayName, summary.TotalReceivedBytes, lastFileTuple.Item2);
+                        PlayCompletionChime();
+                    }
+                }
+            };
+            // Fix OnPeerPingDiscovered IP extraction when id starts with peer_
+            _transferEngine.Start();
+            token.Register(() => { try { if (_transferEngine != null) _transferEngine.Stop(); } catch { } });
+
             Task.Run(() => RunUdpBeaconListenerAsync(token), token);
             Task.Run(() => RunUdpBeaconBroadcasterAsync(token), token);
-            
-            // Immediate flurry of UDP discovery
-            BroadcastBeaconBurst();
 
-            // Run initial discovery sweep gently after UI stabilizes
+            BroadcastBeaconBurst();
             Task.Delay(1500, token).ContinueWith(t =>
             {
                 if (!token.IsCancellationRequested)
@@ -4765,393 +4545,6 @@ namespace BeamDropWindows
                     Dispatcher.BeginInvoke(new Action(() => OnScanClicked()));
                 }
             });
-        }
-
-        private async Task RunTcpServerLoopAsync(CancellationToken token)
-        {
-            TcpListener listener = null;
-            try
-            {
-                listener = new TcpListener(IPAddress.Any, TCP_PORT);
-                listener.Start();
-                while (!token.IsCancellationRequested)
-                {
-                    var client = await listener.AcceptTcpClientAsync();
-                    Task.Run(() => HandleIncomingTcpClientAsync(client, token), token);
-                }
-            }
-            catch { }
-            finally
-            {
-                try { if (listener != null) listener.Stop(); } catch { }
-            }
-        }
-
-        private async Task HandleIncomingTcpClientAsync(TcpClient client, CancellationToken token)
-        {
-            using (client)
-            {
-                try
-                {
-                    var remoteEp = client.Client.RemoteEndPoint as IPEndPoint;
-                    string senderIp = remoteEp != null ? remoteEp.Address.ToString() : "";
-                    using (var stream = client.GetStream())
-                    {
-                        string firstLine = ReadUtf8Line(stream);
-                        if (string.IsNullOrEmpty(firstLine)) return;
-
-                        // 1. BEAMDROP_CANCEL out-of-band signal
-                        if (firstLine.StartsWith("BEAMDROP_CANCEL"))
-                        {
-                            CancelActiveTransfer(initiatedLocally: false);
-                            return;
-                        }
-
-                        // 1b. BEAMDROP_BYE departure signal
-                        if (firstLine.StartsWith("BEAMDROP_BYE"))
-                        {
-                            var parts = firstLine.Split('|');
-                            string byeId = parts.Length > 1 ? parts[1] : "";
-                            string byeIp = (parts.Length > 2 && parts[2].Contains(".")) ? parts[2] : senderIp;
-                            RemovePeerByIdOrIp(byeId, byeIp);
-                            return;
-                        }
-
-                        // 2. Unified Handshake Verification Ping
-                        if (firstLine.StartsWith("BEAMDROP_PING|"))
-                        {
-                            var parts = firstLine.Split('|');
-                            if (parts.Length >= 4)
-                            {
-                                int parsedPort;
-                                if (int.TryParse(parts[2], out parsedPort))
-                                {
-                                    string peerName = parts[1];
-                                    string peerType = parts[3];
-                                    RegisterDiscoveredPeer("peer_" + senderIp, peerName, senderIp, parsedPort, peerType);
-                                }
-                                else
-                                {
-                                    string peerId = parts[1];
-                                    string peerName = parts[2];
-                                    string peerType = parts[3];
-                                    if (peerId != _deviceId)
-                                    {
-                                        RegisterDiscoveredPeer(peerId, peerName, senderIp, TCP_PORT, peerType);
-                                    }
-                                }
-                            }
-                            string pong = string.Format("BEAMDROP_PONG|{0}|{1}|COMPUTER\n", _deviceId, _deviceName);
-                            byte[] pongBytes = Encoding.UTF8.GetBytes(pong);
-                            await stream.WriteAsync(pongBytes, 0, pongBytes.Length, token);
-                            await stream.FlushAsync(token);
-                            return;
-                        }
-
-                        // 3. Incoming File Transfer Stream (BEAMDROP_V1|senderName|fileCount|totalBytes)
-                        if (firstLine.StartsWith("BEAMDROP_V1|"))
-                        {
-                            var parts = firstLine.Split('|');
-                            string senderName = parts.Length > 1 ? parts[1] : "Android Device";
-                            int fileCount = parts.Length > 2 ? int.Parse(parts[2]) : 1;
-                            long totalBytes = parts.Length > 3 ? long.Parse(parts[3]) : 0L;
-                            string flowDirection = parts.Length > 4 ? parts[4].Trim().ToUpperInvariant() : "TOP";
-                            _auraPathState.FlowDirection = flowDirection;
-
-                            CancellationToken sessionToken;
-                            lock (_transferLock)
-                            {
-                                _isTransferCancelled = false;
-                                _activeIncomingTcpClient = client;
-                                _activeTransferPeerIp = senderIp;
-                                _activeTransferPeerName = senderName;
-                                _currentReceivingTempFiles.Clear();
-                                _activeTransferCts = new CancellationTokenSource();
-                                sessionToken = _activeTransferCts.Token;
-                            }
-
-                            RegisterDiscoveredPeer("peer_" + senderIp, senderName, senderIp, TCP_PORT, "PHONE");
-
-                            if (_settings != null && !_settings.AutoAcceptFiles)
-                            {
-                                var promptTcs = new TaskCompletionSource<bool>();
-                                Dispatcher.BeginInvoke(new Action(() =>
-                                {
-                                    try
-                                    {
-                                        var ans = MessageBox.Show(
-                                            this,
-                                            string.Format("{0} ({1}) wants to send {2} item(s) ({3}).\n\nSave into {4}?",
-                                                senderName, senderIp, fileCount, FormatFileSize(totalBytes), _downloadDir),
-                                            "BeamDrop Incoming Transfer",
-                                            MessageBoxButton.YesNo,
-                                            MessageBoxImage.Question);
-                                        promptTcs.TrySetResult(ans == MessageBoxResult.Yes);
-                                    }
-                                    catch
-                                    {
-                                        promptTcs.TrySetResult(false);
-                                    }
-                                }));
-                                bool accepted = await promptTcs.Task;
-                                if (!accepted)
-                                {
-                                    try
-                                    {
-                                        byte[] declineAck = Encoding.UTF8.GetBytes("CANCEL\n");
-                                        await stream.WriteAsync(declineAck, 0, declineAck.Length);
-                                        await stream.FlushAsync();
-                                    }
-                                    catch { }
-                                    return;
-                                }
-                            }
-
-                            ShowTransferOverlay("Receiving from " + senderName, "Incoming file...", 0.0, 0.0);
-
-                            client.NoDelay = true;
-                            client.ReceiveBufferSize = 4 * 1024 * 1024;
-                            client.SendBufferSize = 4 * 1024 * 1024;
-                            long totalReceived = 0;
-                            var sw = Stopwatch.StartNew();
-                            int chunkSize = (_settings != null && _settings.TurboSpeedMode) ? (1024 * 1024) : 65536;
-                            byte[] buffer = new byte[chunkSize];
-
-                            var completedFiles = new List<Tuple<string, string, long>>();
-                            bool transferAborted = false;
-
-                            try
-                            {
-                                for (int i = 0; i < fileCount; i++)
-                                {
-                                    if (sessionToken.IsCancellationRequested || _isTransferCancelled)
-                                    {
-                                        transferAborted = true;
-                                        break;
-                                    }
-
-                                    string fileHdr = ReadUtf8Line(stream);
-                                    if (string.IsNullOrEmpty(fileHdr))
-                                    {
-                                        transferAborted = true;
-                                        break;
-                                    }
-
-                                    var fParts = fileHdr.Split('|');
-                                    string fileName = "Received_" + i;
-                                    long fileSize = 0L;
-                                    string fileMime = "";
-
-                                    if (fParts[0] == "FILE" && fParts.Length >= 3)
-                                    {
-                                        fileName = SanitizeFileName(fParts[1]);
-                                        long.TryParse(fParts[2], out fileSize);
-                                        fileMime = fParts.Length > 3 ? fParts[3] : "";
-                                    }
-                                    else if (fParts[0] == "TEXT" && fParts.Length >= 2)
-                                    {
-                                        fileName = "__BEAMDROP_PLAIN_TEXT__";
-                                        long.TryParse(fParts[1], out fileSize);
-                                        fileMime = fParts.Length > 2 ? fParts[2] : "text/plain;beamdrop-raw";
-                                    }
-                                    else if (fParts.Length >= 2)
-                                    {
-                                        fileName = SanitizeFileName(fParts[0]);
-                                        long.TryParse(fParts[1], out fileSize);
-                                        fileMime = fParts.Length > 2 ? fParts[2] : "";
-                                    }
-                                    else
-                                    {
-                                        transferAborted = true;
-                                        break;
-                                    }
-
-                                    bool isPlainText = NetworkDiscoveryEngine.IsPlainTextPayload(fParts[0], fileName, fileMime) && fileSize >= 0 && fileSize <= 65536;
-
-                                    if (isPlainText)
-                                    {
-                                        byte[] textBytes = new byte[fileSize];
-                                        int textRead = 0;
-                                        while (textRead < fileSize)
-                                        {
-                                            if (sessionToken.IsCancellationRequested || _isTransferCancelled)
-                                            {
-                                                transferAborted = true;
-                                                break;
-                                            }
-                                            int toRead = (int)Math.Min(buffer.Length, fileSize - textRead);
-                                            int read = await stream.ReadAsync(textBytes, textRead, toRead, sessionToken);
-                                            if (read <= 0) { transferAborted = true; break; }
-                                            textRead += read;
-                                            totalReceived += read;
-                                        }
-
-                                        if (!transferAborted)
-                                        {
-                                            string textContent = Encoding.UTF8.GetString(textBytes);
-                                            if (textContent.Length <= 500)
-                                            {
-                                                Dispatcher.BeginInvoke(new Action(() =>
-                                                {
-                                                    ShowReceivedPlainTextWindow(senderName, textContent);
-                                                }));
-                                                string snippetPreview = textContent.Length > 35
-                                                    ? textContent.Substring(0, 35).Replace("\r", " ").Replace("\n", " ") + "..."
-                                                    : textContent.Replace("\r", " ").Replace("\n", " ");
-                                                var entry = new TransferLogEntry
-                                                {
-                                                    FileName = "Plain Text: " + snippetPreview,
-                                                    Direction = "RECEIVED",
-                                                    PeerName = senderName,
-                                                    SizeBytes = textBytes.Length,
-                                                    SpeedMbps = 0,
-                                                    Status = "COPIED",
-                                                    SavedPath = "",
-                                                    Timestamp = DateTime.Now.ToString("HH:mm:ss")
-                                                };
-                                                Dispatcher.BeginInvoke(new Action(() =>
-                                                {
-                                                    _history.Insert(0, entry);
-                                                    PlayCompletionChime();
-                                                }));
-                                                ReceivingHistoryManager.AddRecord("Plain Text: " + snippetPreview, textContent, textBytes.Length, senderName, senderIp, DateTime.Now);
-                                            }
-                                            else
-                                            {
-                                                string txtName = string.Format("Pasted_Text_{0}.txt", DateTime.Now.ToString("yyyyMMdd_HHmmss"));
-                                                string txtDestPath = GetUniqueFilePath(_downloadDir, txtName);
-                                                File.WriteAllBytes(txtDestPath, textBytes);
-                                                completedFiles.Add(Tuple.Create(txtName, txtDestPath, (long)textBytes.Length));
-                                            }
-                                        }
-                                        continue;
-                                    }
-
-                                    string destPath = GetUniqueFilePath(_downloadDir, fileName, fileSize);
-                                    lock (_transferLock)
-                                    {
-                                        _currentReceivingTempFiles.Add(destPath);
-                                    }
-
-                                    long remaining = fileSize;
-                                    using (var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, chunkSize, FileOptions.SequentialScan | FileOptions.Asynchronous))
-                                    {
-                                        while (remaining > 0)
-                                        {
-                                            if (sessionToken.IsCancellationRequested || _isTransferCancelled)
-                                            {
-                                                transferAborted = true;
-                                                break;
-                                            }
-
-                                            int toRead = (int)Math.Min(buffer.Length, remaining);
-                                            int read = await stream.ReadAsync(buffer, 0, toRead, sessionToken);
-                                            if (read <= 0)
-                                            {
-                                                transferAborted = true;
-                                                break;
-                                            }
-                                            await fs.WriteAsync(buffer, 0, read, sessionToken);
-                                            remaining -= read;
-                                            totalReceived += read;
-
-                                            double elapsed = Math.Max(0.05, sw.Elapsed.TotalSeconds);
-                                            double mbps = (totalReceived / (1024.0 * 1024.0)) / elapsed;
-                                            double prog = totalBytes > 0 ? (double)totalReceived / totalBytes : 1.0;
-                                            UpdateTransferOverlay(fileName, prog, mbps);
-                                            if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferProgress(prog);
-                                        }
-                                    }
-
-                                    if (transferAborted || remaining > 0)
-                                    {
-                                        transferAborted = true;
-                                        try { if (File.Exists(destPath)) File.Delete(destPath); } catch {}
-                                        lock (_transferLock) { _currentReceivingTempFiles.Remove(destPath); }
-                                        break;
-                                    }
-                                    else
-                                    {
-                                        completedFiles.Add(Tuple.Create(fileName, destPath, fileSize));
-                                    }
-                                }
-                            }
-                            catch (OperationCanceledException)
-                            {
-                                transferAborted = true;
-                            }
-                            catch (Exception)
-                            {
-                                transferAborted = true;
-                            }
-
-                            if (transferAborted || _isTransferCancelled)
-                            {
-                                CleanupPartialReceivingFiles();
-                                HideTransferOverlay();
-                                try
-                                {
-                                    byte[] cancelAck = Encoding.UTF8.GetBytes("CANCEL\n");
-                                    await stream.WriteAsync(cancelAck, 0, cancelAck.Length);
-                                    await stream.FlushAsync();
-                                }
-                                catch {}
-                                return;
-                            }
-
-                            if (_desktopPortalOverlay != null) _desktopPortalOverlay.HandleTransferComplete();
-                            byte[] ack = Encoding.UTF8.GetBytes("OK\n");
-                            await stream.WriteAsync(ack, 0, ack.Length, sessionToken);
-                            await stream.FlushAsync(sessionToken);
-
-                            HideTransferOverlay();
-
-                            double finalRxMbps = (totalReceived / (1024.0 * 1024.0)) / Math.Max(0.05, sw.Elapsed.TotalSeconds);
-                            var rxEntries = new List<TransferLogEntry>();
-                            foreach (var cf in completedFiles)
-                            {
-                                rxEntries.Add(new TransferLogEntry
-                                {
-                                    FileName = cf.Item1,
-                                    Direction = "RECEIVED",
-                                    PeerName = senderName,
-                                    SizeBytes = cf.Item3,
-                                    SpeedMbps = finalRxMbps,
-                                    Status = "COMPLETED",
-                                    SavedPath = cf.Item2,
-                                    Timestamp = DateTime.Now.ToString("HH:mm:ss")
-                                });
-                                ReceivingHistoryManager.AddRecord(cf.Item1, cf.Item2, cf.Item3, senderName, senderIp, DateTime.Now);
-                            }
-                            lock (_transferLock) { _currentReceivingTempFiles.Clear(); }
-
-                            Dispatcher.BeginInvoke(new Action(() =>
-                            {
-                                for (int idx = 0; idx < rxEntries.Count; idx++) _history.Insert(0, rxEntries[idx]);
-                                if (_isHistoryOpen) RefreshHistoryListUi();
-                            }));
-
-                            if (completedFiles.Count > 0)
-                            {
-                                string displayTitle = completedFiles.Count > 1 ? string.Format("{0} Files Received!", completedFiles.Count) : "File Received!";
-                                var lastFileTuple = completedFiles[completedFiles.Count - 1];
-                                string displayName = completedFiles.Count > 1 ? string.Format("{0} files ({1})", completedFiles.Count, FormatFileSize(totalBytes)) : lastFileTuple.Item1;
-                                string lastPath = lastFileTuple.Item2;
-                                ShowCompletionToast(displayTitle, string.Format("Received from {0}", senderName), displayName, totalBytes, lastPath);
-                                PlayCompletionChime();
-                            }
-                        }
-                    }
-                }
-                catch { }
-                finally
-                {
-                    lock (_transferLock)
-                    {
-                        _activeIncomingTcpClient = null;
-                    }
-                }
-            }
         }
 
         private async Task RunUdpBeaconListenerAsync(CancellationToken token)
@@ -5676,7 +5069,7 @@ namespace BeamDropWindows
                     string pairSid = "pair_" + (DateTime.Now.Ticks % 100000);
                     _telemetryChannel.RunClockCalibration(ip, pairSid, _labConfig.EdgeSide);
                     long scheduledTrigger = PortalTelemetrySideChannel.UnixNowMs() + _telemetryChannel.GetClockOffsetMs(ip) + 25L;
-                    _telemetryChannel.SendUnicast(new PortalTelemetryPacket
+                    var pairPkt = new PortalTelemetryPacket
                     {
                         Type = "PAIR_WAVE",
                         SessionId = pairSid,
@@ -5684,7 +5077,15 @@ namespace BeamDropWindows
                         EdgeSide = _labConfig.EdgeSide,
                         TriggerAtMs = scheduledTrigger,
                         OriginYNorm = 0.5
-                    }, ip);
+                    };
+                    _telemetryChannel.SendUnicast(pairPkt, ip);
+                    Task.Delay(140).ContinueWith(t =>
+                    {
+                        if (_telemetryChannel != null && !_telemetryChannel.HasConfirmedSync(ip))
+                        {
+                            TransferEngine.SendTcpControlPacketAsync(ip, TCP_PORT, pairPkt);
+                        }
+                    });
                 }
                 TriggerLocalPairIgnite(name);
             }
@@ -6081,6 +5482,62 @@ namespace BeamDropWindows
 
             DockPanel.SetDock(btn, Dock.Right);
             dock.Children.Add(btn);
+            parent.Children.Add(dock);
+        }
+
+        private void AddSettingsPinRow(StackPanel parent, string label)
+        {
+            var dock = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
+            dock.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 13,
+                Foreground = new SolidColorBrush(_currentTextPrimary),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var rightStack = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var pinText = new TextBlock
+            {
+                Text = string.IsNullOrEmpty(_settings.SecurityPin) ? "2026" : _settings.SecurityPin,
+                FontSize = 12.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(_currentTextPrimary),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 12, 0)
+            };
+            rightStack.Children.Add(pinText);
+
+            var editBtn = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(_currentMintAccent),
+                Padding = new Thickness(12, 5, 12, 5),
+                Cursor = Cursors.Hand
+            };
+            editBtn.Child = new TextBlock
+            {
+                Text = "Set PIN...",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Colors.White)
+            };
+            editBtn.MouseLeftButtonUp += (s, e) =>
+            {
+                var prompt = new PromptInputDialog("Security PIN", "Enter 4-8 digit PIN required for incoming files:", _settings.SecurityPin ?? "2026", _isDarkMode);
+                prompt.Owner = this;
+                if (prompt.ShowDialog() == true && !string.IsNullOrWhiteSpace(prompt.InputText))
+                {
+                    string cleaned = prompt.InputText.Trim();
+                    _settings.SecurityPin = cleaned;
+                    _settings.Save();
+                    pinText.Text = cleaned;
+                }
+            };
+            rightStack.Children.Add(editBtn);
+
+            DockPanel.SetDock(rightStack, Dock.Right);
+            dock.Children.Add(rightStack);
             parent.Children.Add(dock);
         }
 

@@ -18,7 +18,8 @@ data class SharableItem(
     val uri: String? = null,
     val previewDrawable: String? = null,
     val isSelected: Boolean = false,
-    val dateAdded: String = "Today"
+    val dateAdded: String = "Today",
+    val relativePath: String? = null
 ) {
     val formattedSize: String
         get() = formatFileSize(sizeBytes)

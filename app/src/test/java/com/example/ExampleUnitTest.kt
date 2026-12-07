@@ -7,7 +7,10 @@ import com.example.model.DeviceType
 import com.example.model.SharableItem
 import com.example.model.ShareCategory
 import com.example.model.TransferState
+import com.example.engine.RealTransferEngine
 import com.example.portal.NtpClockSyncEstimator
+import com.example.portal.PortalTelemetryPacket
+import com.example.portal.TelemetryType
 import com.example.ui.components.evaluateCubicBezier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -111,5 +114,25 @@ class ExampleUnitTest {
         estimator.recordSample(peer, t1 = 4000L, t2 = 4504L, t3 = 4506L, t4 = 4010L) // (504+496)/2 = 500
         estimator.recordSample(peer, t1 = 5000L, t2 = 5508L, t3 = 5510L, t4 = 5018L) // (508+492)/2 = 500
         assertEquals(500L, estimator.getClockOffsetMs(peer))
+        assertTrue(estimator.hasConfirmedSync(peer))
+    }
+
+    @Test
+    fun testRelativeFolderSanitizationPreventsTraversal() {
+        val (dir1, name1) = RealTransferEngine.sanitizeRelativeWirePath("../../ProjectA\\SubFolder/design.fig")
+        assertEquals("ProjectA/SubFolder", dir1)
+        assertEquals("design.fig", name1)
+
+        val (dir2, name2) = RealTransferEngine.sanitizeRelativeWirePath("single.pdf")
+        assertEquals("", dir2)
+        assertEquals("single.pdf", name2)
+    }
+
+    @Test
+    fun testUnconfirmedSyncFlagBeforeCalibration() {
+        val estimator = NtpClockSyncEstimator()
+        assertTrue(!estimator.hasConfirmedSync("192.168.1.77"))
+        estimator.recordSample("192.168.1.77", 100L, 120L, 121L, 101L)
+        assertTrue(estimator.hasConfirmedSync("192.168.1.77"))
     }
 }

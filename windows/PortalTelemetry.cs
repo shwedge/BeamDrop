@@ -310,6 +310,19 @@ namespace BeamDropWindows
             return 0L;
         }
 
+        public bool HasConfirmedSync(string peerIp)
+        {
+            return !string.IsNullOrEmpty(peerIp) && _peerClockOffsetsMs.ContainsKey(peerIp);
+        }
+
+        public void InjectTcpFallbackPacket(PortalTelemetryPacket pkt)
+        {
+            if (pkt != null && _onPacketReceived != null)
+            {
+                _onPacketReceived(pkt);
+            }
+        }
+
         public long ToLocalScheduledTimeMs(long remoteScheduledSyncedMs, string peerIp)
         {
             // Peer scheduledTriggerTimeMs is expressed in peer's NTP-synced clock relative to receiver,

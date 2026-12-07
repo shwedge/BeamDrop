@@ -4,7 +4,7 @@ title BeamDrop Continuity - 1-Click MSI Installer and Launcher - Publisher Sajja
 color 0B
 
 echo ============================================================================
-echo   BeamDrop Continuity Engine v2.5.0.0 - Native Windows MSI and App Setup
+echo   BeamDrop Continuity Engine v2.5.5.0 - Native Windows MSI and App Setup
 echo   Publisher: Sajjad Hossain Mridul [sajjadtheacid@gmail.com]
 echo ============================================================================
 echo.
@@ -62,7 +62,7 @@ if exist "%~dp0Shaders\CompileShader.ps1" powershell -NoProfile -ExecutionPolicy
 set "SHADER_ARG="
 if exist "%~dp0Shaders\PrismaticWave.ps" set "SHADER_ARG=/resource:"%~dp0Shaders\PrismaticWave.ps",BeamDropWindows.Shaders.PrismaticWave.ps"
 
-"%CSC_PATH%" /nologo /target:winexe /out:"%~dp0BeamDrop.exe" /Platform:anycpu /optimize+ /codepage:65001 /utf8output %MANIFEST_ARG% %ICON_ARG% %SHADER_ARG% /r:"%WPF_DIR%\PresentationCore.dll" /r:"%WPF_DIR%\PresentationFramework.dll" /r:"%WPF_DIR%\WindowsBase.dll" /r:System.Xaml.dll /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll "%~dp0BeamDropWindows.cs" "%~dp0CrossPlatformContract.cs" "%~dp0NetworkDiscoveryEngine.cs" "%~dp0PortalTelemetry.cs" "%~dp0SpringPhysicsEngine.cs" "%~dp0DesktopBackdropCapturer.cs" "%~dp0PrismaticWaveEffect.cs" "%~dp0DesktopPortalOverlayWindow.cs" "%~dp0AnimationLabWindow.cs"
+"%CSC_PATH%" /nologo /target:winexe /out:"%~dp0BeamDrop.exe" /Platform:anycpu /optimize+ /codepage:65001 /utf8output %MANIFEST_ARG% %ICON_ARG% %SHADER_ARG% /r:"%WPF_DIR%\PresentationCore.dll" /r:"%WPF_DIR%\PresentationFramework.dll" /r:"%WPF_DIR%\WindowsBase.dll" /r:System.Xaml.dll /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll "%~dp0BeamDropWindows.cs" "%~dp0SettingsStore.cs" "%~dp0HistoryStore.cs" "%~dp0TransferEngine.cs" "%~dp0CrossPlatformContract.cs" "%~dp0NetworkDiscoveryEngine.cs" "%~dp0PortalTelemetry.cs" "%~dp0SpringPhysicsEngine.cs" "%~dp0DesktopBackdropCapturer.cs" "%~dp0PrismaticWaveEffect.cs" "%~dp0DesktopPortalOverlayWindow.cs" "%~dp0AnimationLabWindow.cs"
 if errorlevel 1 goto :COMPILE_ERROR
 
 copy /Y "%~dp0BeamDrop.exe" "%~dp0BeamDropApp.exe" >nul 2>&1

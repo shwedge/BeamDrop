@@ -4,7 +4,7 @@
 
 #   Publisher: Sajjad Hossain Mridul (sajjadtheacid@gmail.com)
 
-#   Product:   BeamDrop Continuity (v2.5.0.0)
+#   Product:   BeamDrop Continuity (v2.5.5.0)
 
 # ============================================================================
 
@@ -24,7 +24,7 @@ Write-Host "  BeamDrop Continuity - Standalone Windows Installer and App Setup" 
 
 Write-Host "  Official Publisher: Sajjad Hossain Mridul" -ForegroundColor Green
 
-Write-Host "  Product Version:    2.5.0.0" -ForegroundColor White
+Write-Host "  Product Version:    2.5.5.0" -ForegroundColor White
 
 Write-Host "============================================================================" -ForegroundColor Cyan
 
@@ -58,7 +58,7 @@ $manifestXml = @"
 
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
 
-  <assemblyIdentity version="2.5.0.0" processorArchitecture="*" name="SajjadHossainMridul.BeamDrop.Continuity" type="win32"/>
+  <assemblyIdentity version="2.5.5.0" processorArchitecture="*" name="SajjadHossainMridul.BeamDrop.Continuity" type="win32"/>
 
   <description>BeamDrop Continuity Desktop Application - Published by Sajjad Hossain Mridul</description>
 
@@ -127,7 +127,9 @@ $sourceCs    = Join-Path $scriptDir "BeamDropWindows.cs"
 $moduleSources = @(
 
     $sourceCs,
-
+    (Join-Path $scriptDir "SettingsStore.cs"),
+    (Join-Path $scriptDir "HistoryStore.cs"),
+    (Join-Path $scriptDir "TransferEngine.cs"),
     (Join-Path $scriptDir "CrossPlatformContract.cs"),
     (Join-Path $scriptDir "NetworkDiscoveryEngine.cs"),
     (Join-Path $scriptDir "PortalTelemetry.cs"),
@@ -397,7 +399,7 @@ try {
 
     Set-ItemProperty -Path $regPath -Name "DisplayName" -Value "BeamDrop Continuity" -ErrorAction SilentlyContinue
 
-    Set-ItemProperty -Path $regPath -Name "DisplayVersion" -Value "2.5.0.0" -ErrorAction SilentlyContinue
+    Set-ItemProperty -Path $regPath -Name "DisplayVersion" -Value "2.5.5.0" -ErrorAction SilentlyContinue
 
     Set-ItemProperty -Path $regPath -Name "Publisher" -Value "Sajjad Hossain" -ErrorAction SilentlyContinue
 
@@ -480,7 +482,7 @@ try {
 
         @("ProductName", "BeamDrop Continuity"),
 
-        @("ProductVersion", "2.5.0.0"),
+        @("ProductVersion", "2.5.5.0"),
 
         @("ProductCode", $prodGuid),
 
@@ -546,7 +548,7 @@ Write-Host "[5/5] Installation complete!" -ForegroundColor Cyan
 
 Write-Host "============================================================================" -ForegroundColor Cyan
 
-Write-Host "  BeamDrop Continuity (v2.5.0.0) by Sajjad Hossain Mridul is installed and ready!" -ForegroundColor Green
+Write-Host "  BeamDrop Continuity (v2.5.5.0) by Sajjad Hossain Mridul is installed and ready!" -ForegroundColor Green
 
 Write-Host "  Installed Location: $installedExe" -ForegroundColor White
 

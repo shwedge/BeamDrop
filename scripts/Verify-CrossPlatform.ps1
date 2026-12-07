@@ -11,10 +11,13 @@ $cscPath = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $wpfDir  = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF"
 $testExe = Join-Path $repoRoot "windows\Tests\CrossPlatformVerificationRunner.exe"
 
-& $cscPath /nologo /optimize+ "/out:$testExe" `
+& $cscPath /nologo /optimize+ /codepage:65001 /utf8output "/out:$testExe" `
     "/r:System.dll" "/r:System.Core.dll" "/r:System.Drawing.dll" `
     "/r:$wpfDir\WindowsBase.dll" "/r:$wpfDir\PresentationCore.dll" "/r:$wpfDir\PresentationFramework.dll" `
     "$repoRoot\windows\Tests\CrossPlatformVerificationTests.cs" `
+    "$repoRoot\windows\SettingsStore.cs" `
+    "$repoRoot\windows\HistoryStore.cs" `
+    "$repoRoot\windows\TransferEngine.cs" `
     "$repoRoot\windows\CrossPlatformContract.cs" `
     "$repoRoot\windows\NetworkDiscoveryEngine.cs" `
     "$repoRoot\windows\PortalTelemetry.cs" `

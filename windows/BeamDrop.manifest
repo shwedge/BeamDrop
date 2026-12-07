@@ -3,7 +3,7 @@
 
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
 
-  <assemblyIdentity version="2.5.0.0" processorArchitecture="*" name="SajjadHossainMridul.BeamDrop.Continuity" type="win32"/>
+  <assemblyIdentity version="2.5.5.0" processorArchitecture="*" name="SajjadHossainMridul.BeamDrop.Continuity" type="win32"/>
 
   <description>BeamDrop Continuity Desktop Application - Published by Sajjad Hossain Mridul</description>
 

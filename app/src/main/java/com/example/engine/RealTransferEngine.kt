@@ -15,6 +15,7 @@ import com.example.model.BeamPeer
 import com.example.model.DeviceType
 import com.example.model.SharableItem
 import com.example.model.ShareCategory
+import com.example.portal.PortalTelemetryPacket
 import android.os.Process
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -144,20 +145,68 @@ class RealTransferEngine(private val context: Context) {
          * OR into public device storage (Downloads/BeamDrop via MediaStore on API 29+ or public Downloads directory).
          * Never duplicates across both locations.
          */
-        fun persistReceivedFileToDeviceStorage(context: Context, stagingFile: File): String {
+        fun sanitizeRelativeWirePath(rawPath: String): Pair<String, String> {
+            val normalized = rawPath.replace('\\', '/')
+            val segments = normalized.split('/')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it != "." && it != ".." }
+            if (segments.isEmpty()) return "" to "Received_${System.currentTimeMillis()}"
+            val fileName = segments.last()
+            val relDir = if (segments.size > 1) segments.dropLast(1).joinToString("/") else ""
+            return relDir to fileName
+        }
+
+        private fun ensureSubdirectoryDocId(
+            context: Context,
+            treeUri: Uri,
+            rootDocId: String,
+            segments: List<String>
+        ): String {
+            var currentDocId = rootDocId
+            for (seg in segments) {
+                val existingDirUri = findExistingDocumentUri(context, treeUri, currentDocId, seg)
+                if (existingDirUri != null) {
+                    currentDocId = DocumentsContract.getDocumentId(existingDirUri)
+                } else {
+                    val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, currentDocId)
+                    val created = DocumentsContract.createDocument(
+                        context.contentResolver,
+                        parentUri,
+                        DocumentsContract.Document.MIME_TYPE_DIR,
+                        seg
+                    ) ?: break
+                    currentDocId = DocumentsContract.getDocumentId(created)
+                }
+            }
+            return currentDocId
+        }
+
+        fun persistReceivedFileToDeviceStorage(
+            context: Context,
+            stagingFile: File,
+            relativeSubdir: String = ""
+        ): String {
             if (!stagingFile.exists()) return stagingFile.absolutePath
             val mimeType = resolveMimeType(stagingFile.name)
+            val subdirSegments = relativeSubdir.split('/')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it != "." && it != ".." }
+            val cleanSubdir = subdirSegments.joinToString("/")
 
             // 1. If user chose a custom save folder via OpenDocumentTree, write ONLY there
             val customTreeUriStr = getCustomSaveTreeUri(context)
             if (!customTreeUriStr.isNullOrBlank()) {
                 try {
                     val treeUri = Uri.parse(customTreeUriStr)
-                    val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
-                    val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+                    val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                    val targetParentDocId = if (subdirSegments.isNotEmpty()) {
+                        ensureSubdirectoryDocId(context, treeUri, rootDocId, subdirSegments)
+                    } else {
+                        rootDocId
+                    }
+                    val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, targetParentDocId)
 
-                    // Avoid creating "file (1).ext" duplicates if the exact same file already exists
-                    val existingUri = findExistingDocumentUri(context, treeUri, treeDocId, stagingFile.name)
+                    val existingUri = findExistingDocumentUri(context, treeUri, targetParentDocId, stagingFile.name)
                     val targetUri = existingUri ?: DocumentsContract.createDocument(
                         context.contentResolver,
                         parentDocUri,
@@ -177,12 +226,17 @@ class RealTransferEngine(private val context: Context) {
                 }
             }
 
-            // 2. Default save location (only when no custom folder is set or custom folder failed): public Downloads/BeamDrop
+            // 2. Default save location (only when no custom folder is set or custom folder failed): public Downloads/BeamDrop/<relSubdir>
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val resolver = context.contentResolver
                     val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                    val existingMediaUri = findExistingMediaStoreDownload(resolver, collection, stagingFile.name)
+                    val relPath = if (cleanSubdir.isNotEmpty()) {
+                        "${Environment.DIRECTORY_DOWNLOADS}/BeamDrop/$cleanSubdir"
+                    } else {
+                        "${Environment.DIRECTORY_DOWNLOADS}/BeamDrop"
+                    }
+                    val existingMediaUri = findExistingMediaStoreDownload(resolver, collection, stagingFile.name, "$relPath/")
                     if (existingMediaUri != null) {
                         resolver.openOutputStream(existingMediaUri, "wt")?.use { out ->
                             FileInputStream(stagingFile).use { input ->
@@ -195,7 +249,7 @@ class RealTransferEngine(private val context: Context) {
                     val values = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, stagingFile.name)
                         put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/BeamDrop")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
                         put(MediaStore.MediaColumns.IS_PENDING, 1)
                     }
                     val itemUri = resolver.insert(collection, values)
@@ -212,10 +266,13 @@ class RealTransferEngine(private val context: Context) {
                     }
                 } else {
                     @Suppress("DEPRECATION")
-                    val publicDir = File(
+                    val baseDir = File(
                         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                         "BeamDrop"
-                    ).apply { if (!exists()) mkdirs() }
+                    )
+                    val publicDir = (if (cleanSubdir.isNotEmpty()) File(baseDir, cleanSubdir) else baseDir).apply {
+                        if (!exists()) mkdirs()
+                    }
                     val publicFile = File(publicDir, stagingFile.name)
                     if (publicFile.absolutePath != stagingFile.absolutePath) {
                         stagingFile.copyTo(publicFile, overwrite = true)
@@ -262,13 +319,14 @@ class RealTransferEngine(private val context: Context) {
         private fun findExistingMediaStoreDownload(
             resolver: android.content.ContentResolver,
             collection: Uri,
-            displayName: String
+            displayName: String,
+            relPathWithSlash: String = Environment.DIRECTORY_DOWNLOADS + "/BeamDrop/"
         ): Uri? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
             return try {
                 val projection = arrayOf(MediaStore.MediaColumns._ID)
                 val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
-                val selectionArgs = arrayOf(displayName, Environment.DIRECTORY_DOWNLOADS + "/BeamDrop/")
+                val selectionArgs = arrayOf(displayName, relPathWithSlash)
                 resolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
                     if (cursor.moveToFirst()) {
                         val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
@@ -414,10 +472,37 @@ class RealTransferEngine(private val context: Context) {
     /**
      * Starts listening for incoming peer handshakes and file transfers on port 8988.
      */
+    suspend fun sendTcpControlPacket(peerIp: String, port: Int = 8988, packet: PortalTelemetryPacket): Boolean =
+        withContext(Dispatchers.IO) {
+            if (peerIp.isBlank()) return@withContext false
+            var sock: Socket? = null
+            try {
+                sock = Socket().apply {
+                    tcpNoDelay = true
+                    connect(InetSocketAddress(peerIp, port), 1200)
+                }
+                val line = "BEAMDROP_CTRL|${packet.toCompactJson()}\n"
+                sock.getOutputStream().apply {
+                    write(line.toByteArray(StandardCharsets.UTF_8))
+                    flush()
+                }
+                true
+            } catch (_: Exception) {
+                false
+            } finally {
+                try { sock?.close() } catch (_: Exception) {}
+            }
+        }
+
     fun startServer(
         port: Int = 8988,
         localDeviceId: String = "android",
         myDeviceName: String = "Android Phone",
+        autoAcceptProvider: () -> Boolean = { true },
+        requirePinProvider: () -> Boolean = { false },
+        securityPinProvider: () -> String = { "2026" },
+        onTcpControlPacket: (PortalTelemetryPacket) -> Unit = {},
+        onConfirmIncomingTransfer: suspend (senderName: String, senderIp: String, fileCount: Int, totalBytes: Long) -> Boolean = { _, _, _, _ -> true },
         onEvent: (IncomingTransferEvent) -> Unit
     ) {
         stopServer()
@@ -438,7 +523,17 @@ class RealTransferEngine(private val context: Context) {
                         continue
                     }
 
-                    handleIncomingClient(client, localDeviceId, myDeviceName, onEvent)
+                    handleIncomingClient(
+                        socket = client,
+                        localDeviceId = localDeviceId,
+                        myDeviceName = myDeviceName,
+                        autoAcceptProvider = autoAcceptProvider,
+                        requirePinProvider = requirePinProvider,
+                        securityPinProvider = securityPinProvider,
+                        onTcpControlPacket = onTcpControlPacket,
+                        onConfirmIncomingTransfer = onConfirmIncomingTransfer,
+                        onEvent = onEvent
+                    )
                 }
             } catch (e: Exception) {
                 Log.e(tag, "Server error", e)
@@ -460,6 +555,11 @@ class RealTransferEngine(private val context: Context) {
         socket: Socket,
         localDeviceId: String,
         myDeviceName: String,
+        autoAcceptProvider: () -> Boolean,
+        requirePinProvider: () -> Boolean,
+        securityPinProvider: () -> String,
+        onTcpControlPacket: (PortalTelemetryPacket) -> Unit,
+        onConfirmIncomingTransfer: suspend (String, String, Int, Long) -> Boolean,
         onEvent: (IncomingTransferEvent) -> Unit
     ) {
         val job = scope.launch(highPriorityTransferDispatcher + CoroutineName("BeamDropReceiveWorker")) {
@@ -543,12 +643,22 @@ class RealTransferEngine(private val context: Context) {
                     return@launch
                 }
 
-                // 2. Handle File Transfer Session (Supports BEAMDROP_V1|sender|count|bytes|direction and multiline BEAMDROP_V1)
+                // 1d. Handle TCP Portal Control Fallback (BEAMDROP_CTRL|<json>) when UDP 8991 is blocked
+                if (firstLine.startsWith("BEAMDROP_CTRL|")) {
+                    val json = firstLine.removePrefix("BEAMDROP_CTRL|")
+                    PortalTelemetryPacket.fromJson(json, senderIp)?.let(onTcpControlPacket)
+                    socket.close()
+                    return@launch
+                }
+
+                // 2. Handle File Transfer Session (BEAMDROP_V2 + legacy BEAMDROP_V1)
                 val fileCount: Int
                 val declaredTotalBytes: Long
                 val flowDirection: String
+                val isV2 = firstLine.startsWith("BEAMDROP_V2|")
+                var providedPin = ""
 
-                if (firstLine.startsWith("BEAMDROP_V1|")) {
+                if (isV2 || firstLine.startsWith("BEAMDROP_V1|")) {
                     val hParts = firstLine.split("|")
                     senderName = hParts.getOrNull(1)?.ifEmpty { "BeamDrop Peer" } ?: "BeamDrop Peer"
                     fileCount = hParts.getOrNull(2)?.toIntOrNull() ?: 1
@@ -556,6 +666,7 @@ class RealTransferEngine(private val context: Context) {
                     flowDirection = hParts.getOrNull(4)?.uppercase()?.takeIf {
                         it == "LEFT" || it == "RIGHT" || it == "TOP"
                     } ?: "TOP"
+                    if (isV2) providedPin = hParts.getOrNull(5).orEmpty().trim()
                 } else if (firstLine == "BEAMDROP_V1") {
                     senderName = readUtf8Line(rawInputStream)?.trim()?.ifEmpty { "BeamDrop Peer" } ?: "BeamDrop Peer"
                     fileCount = readUtf8Line(rawInputStream)?.trim()?.toIntOrNull() ?: 1
@@ -564,6 +675,45 @@ class RealTransferEngine(private val context: Context) {
                 } else {
                     socket.close()
                     return@launch
+                }
+
+                if (isV2 && requirePinProvider()) {
+                    val expectedPin = securityPinProvider().ifBlank { "2026" }
+                    if (providedPin != expectedPin) {
+                        rawOutputStream.write("PIN_REQUIRED\n".toByteArray(StandardCharsets.UTF_8))
+                        rawOutputStream.flush()
+                        val pinLine = readUtf8Line(rawInputStream)?.trim().orEmpty()
+                        if (!pinLine.startsWith("BEAMDROP_PIN|")) {
+                            rawOutputStream.write("CANCEL\n".toByteArray(StandardCharsets.UTF_8))
+                            rawOutputStream.flush()
+                            socket.close()
+                            return@launch
+                        }
+                        val candidatePin = pinLine.removePrefix("BEAMDROP_PIN|").trim()
+                        if (candidatePin != expectedPin) {
+                            rawOutputStream.write("WRONG_PIN\n".toByteArray(StandardCharsets.UTF_8))
+                            rawOutputStream.flush()
+                            socket.close()
+                            return@launch
+                        }
+                    }
+                }
+
+                if (!autoAcceptProvider()) {
+                    val accepted = onConfirmIncomingTransfer(senderName, senderIp, fileCount, declaredTotalBytes)
+                    if (!accepted) {
+                        try {
+                            rawOutputStream.write("CANCEL\n".toByteArray(StandardCharsets.UTF_8))
+                            rawOutputStream.flush()
+                        } catch (_: Exception) {}
+                        socket.close()
+                        return@launch
+                    }
+                }
+
+                if (isV2) {
+                    rawOutputStream.write("READY\n".toByteArray(StandardCharsets.UTF_8))
+                    rawOutputStream.flush()
                 }
 
                 cancelAllRequested = false
@@ -611,11 +761,14 @@ class RealTransferEngine(private val context: Context) {
                         break
                     }
 
+                    var relSubdir = ""
                     val fileName: String
                     val fileSize: Long
                     val fileMime: String
                     if (parts[0] == "FILE" && parts.size >= 3) {
-                        fileName = File(parts[1]).name
+                        val (dirPart, namePart) = sanitizeRelativeWirePath(parts[1])
+                        relSubdir = dirPart
+                        fileName = namePart
                         fileSize = parts[2].toLongOrNull() ?: 0L
                         fileMime = parts.getOrNull(3).orEmpty()
                     } else if (parts[0] == "TEXT" && parts.size >= 2) {
@@ -623,7 +776,9 @@ class RealTransferEngine(private val context: Context) {
                         fileSize = parts[1].toLongOrNull() ?: 0L
                         fileMime = "text/plain;beamdrop-raw"
                     } else {
-                        fileName = File(parts[0]).name
+                        val (dirPart, namePart) = sanitizeRelativeWirePath(parts[0])
+                        relSubdir = dirPart
+                        fileName = namePart
                         fileSize = parts[1].toLongOrNull() ?: 0L
                         fileMime = parts.getOrNull(2).orEmpty()
                     }
@@ -674,7 +829,8 @@ class RealTransferEngine(private val context: Context) {
                         continue
                     }
 
-                    val destinationFile = getUniqueFile(downloadsDir, fileName)
+                    val stageDir = if (relSubdir.isNotEmpty()) File(downloadsDir, relSubdir).apply { mkdirs() } else downloadsDir
+                    val destinationFile = getUniqueFile(stageDir, fileName)
                     currentPartialFile = destinationFile
                     val fos = BufferedOutputStream(FileOutputStream(destinationFile), STREAM_BUFFER_BYTES)
 
@@ -742,7 +898,7 @@ class RealTransferEngine(private val context: Context) {
                     } else {
                         currentPartialFile = null
                         withContext(Dispatchers.IO) {
-                            persistReceivedFileToDeviceStorage(context, destinationFile)
+                            persistReceivedFileToDeviceStorage(context, destinationFile, relSubdir)
                         }
                         savedFiles.add(destinationFile)
                     }
@@ -842,7 +998,9 @@ class RealTransferEngine(private val context: Context) {
         peer: BeamPeer,
         items: List<SharableItem>,
         myDeviceName: String,
-        flowDirection: String = "TOP"
+        flowDirection: String = "TOP",
+        useV2Protocol: Boolean = true,
+        onPinRequired: (suspend (peerName: String) -> String?)? = null
     ): Flow<TransferProgress> = flow {
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
@@ -870,10 +1028,41 @@ class RealTransferEngine(private val context: Context) {
             val totalBytes = expandedItems.sumOf { it.sizeBytes }.coerceAtLeast(1L)
             var cumulativeBytesSent = 0L
 
-            // Unified Header understood by both Android and Windows native apps (backward-compatible 4+ parts)
-            val sessionHeader = "BEAMDROP_V1|$myDeviceName|${expandedItems.size}|$totalBytes|$flowDirection\n"
-            outputStream.write(sessionHeader.toByteArray(StandardCharsets.UTF_8))
-            outputStream.flush()
+            if (useV2Protocol) {
+                val sessionHeader = "BEAMDROP_V2|$myDeviceName|${expandedItems.size}|$totalBytes|$flowDirection|\n"
+                outputStream.write(sessionHeader.toByteArray(StandardCharsets.UTF_8))
+                outputStream.flush()
+
+                var reply = readUtf8Line(inputStreamAck)?.trim()
+                if (reply == "PIN_REQUIRED") {
+                    val pin = onPinRequired?.invoke(peer.name)?.trim().orEmpty()
+                    if (pin.isEmpty()) {
+                        outputStream.write("CANCEL\n".toByteArray(StandardCharsets.UTF_8))
+                        outputStream.flush()
+                        throw CancellationException("PIN entry cancelled")
+                    }
+                    outputStream.write("BEAMDROP_PIN|$pin\n".toByteArray(StandardCharsets.UTF_8))
+                    outputStream.flush()
+                    reply = readUtf8Line(inputStreamAck)?.trim()
+                }
+
+                when (reply) {
+                    null -> {
+                        // Legacy BEAMDROP_V1 receiver closed socket without responding to BEAMDROP_V2; retry with BEAMDROP_V1.
+                        try { socket.close() } catch (_: Exception) {}
+                        sendFiles(peer, items, myDeviceName, flowDirection, useV2Protocol = false, onPinRequired = onPinRequired)
+                            .collect { emit(it) }
+                        return@flow
+                    }
+                    "WRONG_PIN" -> throw IllegalStateException("Incorrect security PIN rejected by ${peer.name}")
+                    "READY" -> Unit
+                    else -> throw CancellationException("Transfer declined by ${peer.name}")
+                }
+            } else {
+                val sessionHeader = "BEAMDROP_V1|$myDeviceName|${expandedItems.size}|$totalBytes|$flowDirection\n"
+                outputStream.write(sessionHeader.toByteArray(StandardCharsets.UTF_8))
+                outputStream.flush()
+            }
 
             val buffer = ByteArray(STREAM_BUFFER_BYTES)
 
@@ -894,7 +1083,7 @@ class RealTransferEngine(private val context: Context) {
                 } else if (isPlainText) {
                     "Pasted_Text_${System.currentTimeMillis()}.txt"
                 } else {
-                    item.title
+                    item.relativePath?.takeIf { it.isNotBlank() } ?: item.title
                 }
                 val wireMime = if (isSnippet) "text/plain;beamdrop-raw" else if (isPlainText) "text/plain" else item.mimeType
                 val wireSize = plainTextBytes?.size?.toLong() ?: item.sizeBytes
@@ -1075,7 +1264,7 @@ class RealTransferEngine(private val context: Context) {
                 val mime = (if (mimeIdx != -1) cursor.getString(mimeIdx) else null) ?: "application/octet-stream"
                 val size = if (sizeIdx != -1) cursor.getLong(sizeIdx).coerceAtLeast(1L) else 1024L
                 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    collectTreeFilesRecursive(treeUri, docId, "${folderPrefix}_$name", outList, depth + 1)
+                    collectTreeFilesRecursive(treeUri, docId, "${folderPrefix}/$name", outList, depth + 1)
                 } else {
                     val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
                     outList.add(
@@ -1088,7 +1277,8 @@ class RealTransferEngine(private val context: Context) {
                             mimeType = mime,
                             dateAdded = "Now",
                             isSelected = true,
-                            uri = docUri.toString()
+                            uri = docUri.toString(),
+                            relativePath = "${folderPrefix}/$name"
                         )
                     )
                 }

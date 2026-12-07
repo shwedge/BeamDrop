@@ -191,6 +191,12 @@ class NtpClockSyncEstimator {
         return medianOffsetByPeer[peerIp] ?: 0L
     }
 
+    @Synchronized
+    fun hasConfirmedSync(peerIp: String?): Boolean {
+        if (peerIp.isNullOrBlank()) return false
+        return medianOffsetByPeer.containsKey(peerIp)
+    }
+
     fun scheduledTriggerTimeMs(peerIp: String?, leadMs: Long = 25L): Long {
         return System.currentTimeMillis() + getClockOffsetMs(peerIp) + leadMs
     }

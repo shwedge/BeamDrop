@@ -89,6 +89,8 @@ fun BeamSettingsView(
     quickSaveEnabled: Boolean,
     quickSaveFavorites: Boolean,
     requirePinEnabled: Boolean,
+    securityPin: String = "2026",
+    onSecurityPinChange: (String) -> Unit = {},
     saveFolderDisplayName: String,
     autoFinishEnabled: Boolean,
     saveToHistoryEnabled: Boolean,
@@ -122,6 +124,7 @@ fun BeamSettingsView(
 ) {
     val context = LocalContext.current
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showEditPinDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showSupportDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
@@ -217,6 +220,13 @@ fun BeamSettingsView(
                     checked = requirePinEnabled,
                     onCheckedChange = onRequirePinChange,
                     testTag = "settings_require_pin_toggle"
+                )
+
+                SettingsFolderActionRow(
+                    label = "Security PIN Code",
+                    folderText = securityPin,
+                    onClick = { showEditPinDialog = true },
+                    testTag = "settings_security_pin_pill"
                 )
 
                 SettingsFolderActionRow(
@@ -648,7 +658,7 @@ fun BeamSettingsView(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Version: 2.5.4 (60)",
+                    text = "Version: 2.5.5 (61)",
                     fontSize = 13.sp,
                     color = TextSecondary
                 )
@@ -691,6 +701,63 @@ fun BeamSettingsView(
     // ============================================================
     // DIALOGS: Rename Device, About & Staff, Support/Donate, Privacy Policy, Changelog
     // ============================================================
+    if (showEditPinDialog) {
+        var draftPin by remember(securityPin) { mutableStateOf(securityPin) }
+        AlertDialog(
+            onDismissRequest = { showEditPinDialog = false },
+            containerColor = DeepNavy,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Security PIN Code",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Enter 4-8 digit PIN required when 'Require PIN' is enabled:",
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = draftPin,
+                        onValueChange = { if (it.length <= 8) draftPin = it },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ActiveBeamThemeState.current.primaryAccent,
+                            unfocusedBorderColor = ActiveBeamThemeState.current.cardBorderColor,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSecurityPinChange(draftPin)
+                        showEditPinDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ActiveBeamThemeState.current.primaryAccent,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Save PIN", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditPinDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+
     if (showRenameDialog) {
         var draftName by remember(deviceName) { mutableStateOf(deviceName) }
         AlertDialog(

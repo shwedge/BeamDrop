@@ -182,6 +182,49 @@ namespace BeamDropWindows
         }
 
         /// <summary>
+        /// Sanitizes nested folder relative paths (e.g. "FolderA/Sub/doc.txt") safely against traversal
+        /// (".."), creates parent folders, and resolves unique filenames on conflict.
+        /// </summary>
+        public static string GetSafeUniqueFilePathForRelative(string rootDir, string wireRelativePath)
+        {
+            if (string.IsNullOrEmpty(wireRelativePath))
+            {
+                return GetSafeUniqueFilePath(rootDir, "Received_File.bin");
+            }
+
+            string normalized = wireRelativePath.Replace('\\', '/');
+            string[] rawParts = normalized.Split(new char[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            var safeSegments = new List<string>();
+            for (int i = 0; i < rawParts.Length; i++)
+            {
+                string seg = rawParts[i].Trim();
+                if (seg == "" || seg == "." || seg == "..") continue;
+                safeSegments.Add(SanitizeFileName(seg));
+            }
+
+            if (safeSegments.Count == 0)
+            {
+                return GetSafeUniqueFilePath(rootDir, "Received_File.bin");
+            }
+
+            string targetDir = rootDir;
+            for (int i = 0; i < safeSegments.Count - 1; i++)
+            {
+                targetDir = Path.Combine(targetDir, safeSegments[i]);
+            }
+
+            string fullRoot = Path.GetFullPath(rootDir);
+            string fullTargetDir = Path.GetFullPath(targetDir);
+            if (!fullTargetDir.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                targetDir = rootDir;
+            }
+            if (!Directory.Exists(targetDir)) Directory.CreateDirectory(targetDir);
+
+            return GetSafeUniqueFilePath(targetDir, safeSegments[safeSegments.Count - 1]);
+        }
+
+        /// <summary>
         /// Strict plain-text pop-up detection matching Android: real .txt files always save to disk.
         /// </summary>
         public static bool IsPlainTextPayload(string headerToken, string fileName, string fileMime)

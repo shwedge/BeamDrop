@@ -42,6 +42,8 @@ import com.example.portal.PortalTelemetryClient
 import com.example.portal.PortalTelemetryPacket
 import com.example.portal.TelemetryType
 import com.example.portal.ThumbnailPreCacheHelper
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +62,19 @@ data class ReceivedTextPayload(
     val senderName: String,
     val textContent: String,
     val timestampMs: Long = System.currentTimeMillis()
+)
+
+data class IncomingPromptRequest(
+    val senderName: String,
+    val senderIp: String,
+    val fileCount: Int,
+    val totalBytes: Long,
+    val deferred: CompletableDeferred<Boolean>
+)
+
+data class OutgoingPinRequest(
+    val peerName: String,
+    val deferred: CompletableDeferred<String?>
 )
 
 class BeamDropViewModel(application: Application) : AndroidViewModel(application) {
@@ -104,7 +119,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
     private val _animationsEnabled = MutableStateFlow(prefs.getBoolean("animations_enabled", true))
     val animationsEnabled: StateFlow<Boolean> = _animationsEnabled.asStateFlow()
 
-    private val _quickSaveEnabled = MutableStateFlow(prefs.getBoolean("quick_save", false))
+    private val _quickSaveEnabled = MutableStateFlow(prefs.getBoolean("auto_accept_transfers", true))
     val quickSaveEnabled: StateFlow<Boolean> = _quickSaveEnabled.asStateFlow()
 
     private val _quickSaveFavorites = MutableStateFlow(prefs.getBoolean("quick_save_favorites", true))
@@ -112,6 +127,17 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
 
     private val _requirePinEnabled = MutableStateFlow(prefs.getBoolean("require_pin", false))
     val requirePinEnabled: StateFlow<Boolean> = _requirePinEnabled.asStateFlow()
+
+    private val _securityPin = MutableStateFlow(
+        prefs.getString("security_pin", "2026")?.takeIf { it.isNotBlank() } ?: "2026"
+    )
+    val securityPin: StateFlow<String> = _securityPin.asStateFlow()
+
+    private val _incomingTransferPrompt = MutableStateFlow<IncomingPromptRequest?>(null)
+    val incomingTransferPrompt: StateFlow<IncomingPromptRequest?> = _incomingTransferPrompt.asStateFlow()
+
+    private val _outgoingPinPrompt = MutableStateFlow<OutgoingPinRequest?>(null)
+    val outgoingPinPrompt: StateFlow<OutgoingPinRequest?> = _outgoingPinPrompt.asStateFlow()
 
     private val _autoFinishEnabled = MutableStateFlow(prefs.getBoolean("auto_finish", true))
     val autoFinishEnabled: StateFlow<Boolean> = _autoFinishEnabled.asStateFlow()
@@ -475,23 +501,48 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun sendCriticalPortalEvent(packet: PortalTelemetryPacket, peerIp: String?) {
+        if (peerIp.isNullOrBlank()) return
+        telemetryClient.sendImmediate(packet, peerIp, redundantBurst = true)
+        if (!telemetryClient.hasConfirmedSync(peerIp)) {
+            viewModelScope.launch(Dispatchers.IO) {
+                transferEngine.sendTcpControlPacket(peerIp, 8988, packet)
+            }
+        }
+    }
+
+    fun resolveIncomingTransferPrompt(accepted: Boolean) {
+        val current = _incomingTransferPrompt.value
+        _incomingTransferPrompt.value = null
+        current?.deferred?.complete(accepted)
+    }
+
+    fun resolveOutgoingPinPrompt(pin: String?) {
+        val current = _outgoingPinPrompt.value
+        _outgoingPinPrompt.value = null
+        current?.deferred?.complete(pin?.trim()?.takeIf { it.isNotEmpty() })
+    }
+
     fun triggerPairIgnite(peer: BeamPeer? = null) {
         val sessionId = "pair_${UUID.randomUUID().toString().take(6)}"
         val edgeSide = _labConfig.value.edgeOrientation.wireValue
         peer?.ipAddress?.takeIf { it.isNotBlank() }?.let { ip ->
             telemetryClient.runClockCalibration(ip, sessionId, edgeSide)
             val scheduledAt = telemetryClient.clockEstimator.scheduledTriggerTimeMs(ip, 25L)
-            telemetryClient.sendImmediate(
-                PortalTelemetryPacket(
-                    type = TelemetryType.PAIR_WAVE,
-                    sessionId = sessionId,
-                    edgeSide = edgeSide,
-                    triggerAtMs = scheduledAt,
-                    originYNorm = 0.5f
-                ),
-                ip,
-                redundantBurst = true
+            val pairPkt = PortalTelemetryPacket(
+                type = TelemetryType.PAIR_WAVE,
+                sessionId = sessionId,
+                edgeSide = edgeSide,
+                triggerAtMs = scheduledAt,
+                originYNorm = 0.5f
             )
+            telemetryClient.sendImmediate(pairPkt, ip, redundantBurst = true)
+            viewModelScope.launch(Dispatchers.IO) {
+                delay(140L)
+                if (!telemetryClient.hasConfirmedSync(ip)) {
+                    transferEngine.sendTcpControlPacket(ip, 8988, pairPkt)
+                }
+            }
         }
 
         val state = EdgePortalState(
@@ -657,7 +708,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
         val edgeSide = if (edge == PortalEdge.RIGHT) EdgeOrientation.PHONE_LEFT_PC_RIGHT.wireValue else EdgeOrientation.PHONE_RIGHT_PC_LEFT.wireValue
         val triggerAt = telemetryClient.clockEstimator.scheduledTriggerTimeMs(targetPeer?.ipAddress, 25L)
 
-        telemetryClient.sendImmediate(
+        sendCriticalPortalEvent(
             PortalTelemetryPacket(
                 type = TelemetryType.TRANSFER_COMMIT,
                 sessionId = sessionId,
@@ -670,8 +721,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                 fileName = first.title,
                 itemCount = selected.size
             ),
-            targetPeer?.ipAddress,
-            redundantBurst = true
+            targetPeer?.ipAddress
         )
 
         val crossState = EdgePortalState(
@@ -783,7 +833,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                 ),
                 ip
             )
-            telemetryClient.sendImmediate(
+            sendCriticalPortalEvent(
                 PortalTelemetryPacket(
                     type = TelemetryType.TRANSFER_COMMIT,
                     sessionId = sessionId,
@@ -796,8 +846,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                     fileName = title,
                     itemCount = itemCount
                 ),
-                ip,
-                redundantBurst = true
+                ip
             )
         }
 
@@ -861,7 +910,28 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
         transferEngine.startServer(
             port = 8988,
             localDeviceId = discoveryManager.localDeviceId,
-            myDeviceName = deviceName
+            myDeviceName = deviceName,
+            autoAcceptProvider = { _quickSaveEnabled.value },
+            requirePinProvider = { _requirePinEnabled.value },
+            securityPinProvider = { _securityPin.value },
+            onTcpControlPacket = { pkt -> telemetryClient.injectTcpFallbackPacket(pkt) },
+            onConfirmIncomingTransfer = { senderName, senderIp, fileCount, totalBytes ->
+                val deferred = CompletableDeferred<Boolean>()
+                _incomingTransferPrompt.value = IncomingPromptRequest(
+                    senderName = senderName,
+                    senderIp = senderIp,
+                    fileCount = fileCount,
+                    totalBytes = totalBytes,
+                    deferred = deferred
+                )
+                try {
+                    deferred.await()
+                } finally {
+                    if (_incomingTransferPrompt.value?.deferred === deferred) {
+                        _incomingTransferPrompt.value = null
+                    }
+                }
+            }
         ) { event ->
             when (event) {
                 is IncomingTransferEvent.PeerHandshake -> {
@@ -1574,7 +1644,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                     redundantBurst = true
                 )
                 val triggerAt = telemetryClient.clockEstimator.scheduledTriggerTimeMs(peer.ipAddress, 25L)
-                telemetryClient.sendImmediate(
+                sendCriticalPortalEvent(
                     PortalTelemetryPacket(
                         type = TelemetryType.TRANSFER_COMMIT,
                         sessionId = txPortalId,
@@ -1587,8 +1657,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                         fileName = first.title,
                         itemCount = items.size
                     ),
-                    peer.ipAddress,
-                    redundantBurst = true
+                    peer.ipAddress
                 )
             }
             val portalCross = EdgePortalState(
@@ -1671,7 +1740,24 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
             var lastTelemetryProgressMs = 0L
 
             try {
-                transferEngine.sendFiles(peer, items, deviceName, normalizedDirection).collect { progress ->
+                transferEngine.sendFiles(
+                    peer = peer,
+                    items = items,
+                    myDeviceName = deviceName,
+                    flowDirection = normalizedDirection,
+                    useV2Protocol = true,
+                    onPinRequired = { peerName ->
+                        val pinDeferred = CompletableDeferred<String?>()
+                        _outgoingPinPrompt.value = OutgoingPinRequest(peerName = peerName, deferred = pinDeferred)
+                        try {
+                            pinDeferred.await()
+                        } finally {
+                            if (_outgoingPinPrompt.value?.deferred === pinDeferred) {
+                                _outgoingPinPrompt.value = null
+                            }
+                        }
+                    }
+                ).collect { progress ->
                     lastSpeed = progress.currentSpeedMbps
 
                     val nowProgMs = System.currentTimeMillis()
@@ -1739,7 +1825,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 haptics.onTransferCompleted()
-                telemetryClient.sendImmediate(
+                sendCriticalPortalEvent(
                     PortalTelemetryPacket(
                         type = TelemetryType.TRANSFER_COMPLETE,
                         sessionId = sessionId,
@@ -1747,8 +1833,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
                         transferId = sessionId,
                         progress = 1.0f
                     ),
-                    peer.ipAddress,
-                    redundantBurst = true
+                    peer.ipAddress
                 )
                 discoveryManager.broadcastAuraPathSync(
                     _auraPathState.value.copy(isActive = false, migrationProgress = 1.0f, stateToken = "COMPLETED"),
@@ -1929,7 +2014,7 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
 
     fun setQuickSaveEnabled(enabled: Boolean) {
         _quickSaveEnabled.value = enabled
-        prefs.edit().putBoolean("quick_save", enabled).apply()
+        prefs.edit().putBoolean("auto_accept_transfers", enabled).apply()
     }
 
     fun setQuickSaveFavorites(enabled: Boolean) {
@@ -1940,6 +2025,12 @@ class BeamDropViewModel(application: Application) : AndroidViewModel(application
     fun setRequirePinEnabled(enabled: Boolean) {
         _requirePinEnabled.value = enabled
         prefs.edit().putBoolean("require_pin", enabled).apply()
+    }
+
+    fun setSecurityPin(pin: String) {
+        val cleaned = pin.trim().ifEmpty { "2026" }
+        _securityPin.value = cleaned
+        prefs.edit().putString("security_pin", cleaned).apply()
     }
 
     fun setAutoFinishEnabled(enabled: Boolean) {

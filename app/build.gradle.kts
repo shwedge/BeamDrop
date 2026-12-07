@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.beamdrop.kqyxvw"
     minSdk = 24
     targetSdk = 36
-    versionCode = 60
-    versionName = "2.5.4"
+    versionCode = 61
+    versionName = "2.5.5"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -153,22 +153,23 @@ tasks.register<Zip>("packageWindowsInstaller") {
   description = "Packages the standalone signed Windows MSI installer, Authenticode certificates, and desktop client for BeamDrop Continuity (Publisher: Sajjad Hossain), distinct from the Android APK."
 
   archiveBaseName.set("BeamDrop-Windows-Installer")
-  archiveVersion.set("2.4.0.0")
+  archiveVersion.set("2.5.5")
   destinationDirectory.set(layout.buildDirectory.dir("distributions"))
 
   val winDir = layout.projectDirectory.dir("../windows")
   val assetsDir = layout.projectDirectory.dir("src/main/assets")
+  val publicDir = layout.projectDirectory.dir("../public")
   val distDir = layout.buildDirectory.dir("distributions")
 
   from(winDir) {
-    exclude("**/.git*", "**/bin/**", "**/obj/**", "**/*.pfx", "**/*.key", "**/BeamDropApp.exe", "**/BeamDropInstaller.msi")
+    exclude("**/.git*", "**/bin/**", "**/obj/**", "**/Tests/**", "**/CrossPlatformVerificationRunner.exe", "**/*.pfx", "**/*.key", "**/BeamDropApp.exe", "**/BeamDropInstaller.msi")
   }
 
   doFirst {
     println("============================================================================")
     println("  Packaging Standalone Windows MSI Installer (BeamDrop Continuity)")
     println("  Official Publisher: Sajjad Hossain (sajjadhossain1508@gmail.com)")
-    println("  Product Version:    2.4.0.0")
+    println("  Product Version:    2.5.5")
     println("  Windows Package:    BeamDropInstaller.msi / Package-BeamDropMsi.bat")
     println("  Certificates:       SajjadHossain_CodeSigning.cer")
     println("============================================================================")
@@ -202,6 +203,17 @@ tasks.register<Zip>("packageWindowsInstaller") {
       "Install-Certificate.bat",
       "Build-BeamDropMsi.ps1",
       "BeamDropWindows.cs",
+      "SettingsStore.cs",
+      "HistoryStore.cs",
+      "TransferEngine.cs",
+      "CrossPlatformContract.cs",
+      "NetworkDiscoveryEngine.cs",
+      "PortalTelemetry.cs",
+      "SpringPhysicsEngine.cs",
+      "DesktopBackdropCapturer.cs",
+      "PrismaticWaveEffect.cs",
+      "DesktopPortalOverlayWindow.cs",
+      "AnimationLabWindow.cs",
       "BeamDrop.ico",
       "BeamDrop.exe.manifest",
       "Run-BeamDrop.bat"
@@ -214,7 +226,12 @@ tasks.register<Zip>("packageWindowsInstaller") {
   }
 
   doLast {
-    val zipFile = distDir.get().file("BeamDrop-Windows-Installer-2.4.0.0.zip").asFile
+    val zipFile = distDir.get().file("BeamDrop-Windows-Installer-2.5.5.zip").asFile
+    if (zipFile.exists()) {
+      zipFile.copyTo(assetsDir.asFile.resolve("BeamDrop-Windows-Installer.zip"), overwrite = true)
+      publicDir.asFile.mkdirs()
+      zipFile.copyTo(publicDir.asFile.resolve("BeamDrop-Windows-Installer.zip"), overwrite = true)
+    }
     println("[SUCCESS] Windows Standalone Installer Package generated:")
     println("  -> Archive: ${zipFile.absolutePath} (${if (zipFile.exists()) zipFile.length() else 0} bytes)")
     println("  -> Separate & distinct from Android APK (no Android compile dependencies)")
