@@ -12,7 +12,7 @@ namespace BeamDropWindows
     /// </summary>
     public static class CrossPlatformContract
     {
-        public const string AppVersionDisplay = "2.5.4";
+        public const string AppVersionDisplay = "2.5.5";
 
         // Dark Palette Tokens matching Android Color.kt BeamVisualTheme
         public static readonly System.Windows.Media.Color DarkBackdrop = System.Windows.Media.Color.FromRgb(10, 13, 18);     // #0A0D12

@@ -50,6 +50,7 @@ namespace BeamDropWindows
         private readonly Canvas _overlayCanvas;
         private readonly Image _backdropImage;
         private readonly PrismaticWaveEffect _waveEffect;
+        private readonly PrismaticWaveCanvasRenderer _canvasFallbackRenderer = new PrismaticWaveCanvasRenderer();
         private double _activeShaderScale = 1.0;
         private int _shaderPixelWidth = 1920;
         private int _shaderPixelHeight = 1080;
@@ -97,6 +98,8 @@ namespace BeamDropWindows
         private double _dragTargetProgress = 0.0;
         private double _dragCurrentYNorm = 0.5;
         private double _dragCurrentProgress = 0.0;
+        private double _dragCrossTarget = 0.0;
+        private double _dragCrossCurrent = 0.0;
         private long _lastDragUpdateTicks = 0L;
 
         // Transfer progress state
@@ -569,6 +572,9 @@ namespace BeamDropWindows
             }
             _waveActive = false;
             _dragActive = false;
+            _dragCrossTarget = 0.0;
+            _dragCrossCurrent = 0.0;
+            _canvasFallbackRenderer.Clear();
             _bulkTransferRunning = false;
             _spring.ForceFadeOut();
             _backdropImage.Opacity = 0.0;
@@ -692,8 +698,9 @@ namespace BeamDropWindows
                 if (!string.IsNullOrEmpty(edgeSide)) _activeEdgeSide = edgeSide;
                 _dragTargetYNorm = Math.Max(0.05, Math.Min(0.95, yNorm));
                 _dragTargetProgress = Math.Max(0.0, Math.Min(1.0, Math.Max(edgeProgress, crossProgress)));
+                _dragCrossTarget = Math.Max(0.0, Math.Min(1.0, crossProgress));
                 _lastDragUpdateTicks = Stopwatch.GetTimestamp();
-                _dragActive = _dragTargetProgress > 0.015;
+                _dragActive = _dragTargetProgress > 0.015 || _dragCrossTarget > 0.01;
                 if (_dragActive)
                 {
                     WakeAndEnsureBackdrop();
@@ -707,6 +714,7 @@ namespace BeamDropWindows
             {
                 _dragActive = false;
                 _dragTargetProgress = 0.0;
+                _dragCrossTarget = 0.0;
             }));
         }
 
@@ -729,6 +737,8 @@ namespace BeamDropWindows
                 _dragActive = false;
                 _dragTargetProgress = 0.0;
                 _dragCurrentProgress = 0.0;
+                _dragCrossTarget = 0.0;
+                _dragCrossCurrent = 0.0;
                 _bulkTransferRunning = startWithProgressRing;
                 _bulkProgress = 0.0;
                 _transferDoneHoldUntilTicks = 0L;
@@ -870,9 +880,11 @@ namespace BeamDropWindows
             {
                 _dragActive = false;
                 _dragTargetProgress = 0.0;
+                _dragCrossTarget = 0.0;
             }
             _dragCurrentYNorm += (_dragTargetYNorm - _dragCurrentYNorm) * Math.Min(1.0, dtSec * 28.0);
             _dragCurrentProgress += (_dragTargetProgress - _dragCurrentProgress) * Math.Min(1.0, dtSec * 24.0);
+            _dragCrossCurrent += (_dragCrossTarget - _dragCrossCurrent) * Math.Min(1.0, dtSec * 24.0);
 
             if (_dragCurrentProgress > 0.005)
             {
@@ -887,8 +899,21 @@ namespace BeamDropWindows
             _waveEffect.RefractionStrength = cfg.RefractionStrength;
             _waveEffect.ChromaticSplit = cfg.ChromaticSplit;
             _waveEffect.EdgeBloomIntensity = cfg.EdgeBloomIntensity;
+            if (!PrismaticWaveEffect.IsShaderReady)
+            {
+                _canvasFallbackRenderer.Render(
+                    _overlayCanvas,
+                    Width,
+                    Height,
+                    _waveOrigin,
+                    shaderTime,
+                    _dragCurrentProgress,
+                    cfg.RefractionStrength,
+                    cfg.ChromaticSplit,
+                    cfg.EdgeBloomIntensity);
+            }
 
-            // 3. Spring trajectory & Viewport3D RotateY card update
+            // 3. Spring trajectory & Viewport3D RotateY card update (plus live bezel straddling during crossProgress)
             bool holdProgressRing = _bulkTransferRunning || (_transferDoneHoldUntilTicks > nowTicks);
             if (_spring.IsActive)
             {
@@ -902,6 +927,23 @@ namespace BeamDropWindows
 
                 UpdateProgressRingVisual(_bulkProgress, _spring.HasReachedAnchor && _bulkTransferRunning);
             }
+            else if (_dragCrossCurrent > 0.01)
+            {
+                bool rightEdge = ResolveIsRightEdge(_activeEdgeSide);
+                double cardW = _card3DHost.Width;
+                double cardH = _card3DHost.Height;
+                double peekX = rightEdge
+                    ? (Width - _dragCrossCurrent * (cardW + 24.0))
+                    : (-cardW + _dragCrossCurrent * (cardW + 24.0));
+                double peekY = Math.Max(cardH * 0.6, Math.Min(Height - cardH * 0.6, _dragCurrentYNorm * Height)) - cardH * 0.5;
+                _cardRotateY.Angle = (rightEdge ? 22.0 : -22.0) * (1.0 - _dragCrossCurrent);
+                _cardScale3D.ScaleX = 1.0 + 0.08 * _dragCrossCurrent;
+                _cardScale3D.ScaleY = 1.0 + 0.08 * _dragCrossCurrent;
+                _card3DHost.Opacity = Math.Min(1.0, _dragCrossCurrent * 2.5);
+                Canvas.SetLeft(_card3DHost, peekX);
+                Canvas.SetTop(_card3DHost, peekY);
+                UpdateProgressRingVisual(0.0, false);
+            }
             else
             {
                 _card3DHost.Opacity = 0.0;
@@ -909,7 +951,7 @@ namespace BeamDropWindows
             }
 
             // 4. Zero-overhead sleep check (200ms after animation finishes -> Hide window + unhook loop)
-            bool anyActive = _waveActive || _dragActive || _dragCurrentProgress > 0.005 || _spring.IsActive || holdProgressRing;
+            bool anyActive = _waveActive || _dragActive || _dragCurrentProgress > 0.005 || _dragCrossCurrent > 0.01 || _spring.IsActive || holdProgressRing;
             if (!anyActive)
             {
                 if (_scheduledSleepAtTicks == 0L)
