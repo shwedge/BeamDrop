@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -10,6 +11,7 @@ using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace BeamDropWindows
 {
@@ -33,6 +35,12 @@ namespace BeamDropWindows
 
         [DllImport("user32.dll")]
         private static extern int SetWindowLong(IntPtr hwnd, int index, int newStyle);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WIN_POINT { public int X; public int Y; }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out WIN_POINT lpPoint);
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
@@ -115,6 +123,24 @@ namespace BeamDropWindows
         private string _cachedFileType = "FILE";
         private int _cachedItemCount = 1;
         private double _cachedAspectRatio = 1.0;
+
+        // Persistent Right-Edge Desktop Received Dock Column (Smart Hover Click-Through)
+        private sealed class DockedTileEntry
+        {
+            public string FileName;
+            public string SavedFilePath;
+            public Border RootTile;
+            public Image ThumbImage;
+            public TextBlock FallbackIconText;
+            public TextBlock NameText;
+            public Border StatusBadge;
+        }
+        private readonly Border _dockColumnHost;
+        private readonly WrapPanel _dockWrapPanel;
+        private readonly List<DockedTileEntry> _dockItems = new List<DockedTileEntry>();
+        private readonly DispatcherTimer _dockHoverTimer;
+        private bool _isCurrentlyClickThrough = true;
+        private DockedTileEntry _pendingDockEntry;
 
         // Rolling FPS smoothing
         private double _smoothedFrameMs = 16.6;
@@ -473,6 +499,55 @@ namespace BeamDropWindows
             Canvas.SetTop(_debugHudPill, 20);
             _overlayCanvas.Children.Add(_debugHudPill);
 
+            // Right-edge Persistent Desktop Received Dock Column
+            _dockWrapPanel = new WrapPanel
+            {
+                Orientation = Orientation.Vertical,
+                MaxHeight = 760
+            };
+            var dockClearPill = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(10, 3, 10, 3),
+                Margin = new Thickness(0, 0, 0, 8),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Background = new SolidColorBrush(Color.FromArgb(205, 16, 24, 38)),
+                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(140, 100, 210, 255)),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = "Clear received desktop dock",
+                Child = new TextBlock
+                {
+                    Text = "Clear Dock ×",
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Brushes.White
+                }
+            };
+            dockClearPill.MouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                ClearDockedItems();
+            };
+
+            var dockContainerStack = new StackPanel { Orientation = Orientation.Vertical };
+            dockContainerStack.Children.Add(dockClearPill);
+            dockContainerStack.Children.Add(_dockWrapPanel);
+
+            _dockColumnHost = new Border
+            {
+                Visibility = Visibility.Collapsed,
+                Background = Brushes.Transparent,
+                IsHitTestVisible = true,
+                Child = dockContainerStack
+            };
+            Canvas.SetRight(_dockColumnHost, 18);
+            Canvas.SetTop(_dockColumnHost, 44);
+            _overlayCanvas.Children.Add(_dockColumnHost);
+
+            _dockHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            _dockHoverTimer.Tick += OnDockHoverTick;
+
             Content = _rootGrid;
         }
 
@@ -563,6 +638,265 @@ namespace BeamDropWindows
             _scheduledSleepAtTicks = 0L;
         }
 
+        private void SetClickThrough(bool clickThrough)
+        {
+            if (_isCurrentlyClickThrough == clickThrough) return;
+            _isCurrentlyClickThrough = clickThrough;
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd == IntPtr.Zero) return;
+                int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+                if (clickThrough)
+                {
+                    SetWindowLong(hwnd, GWL_EXSTYLE,
+                        exStyle | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+                }
+                else
+                {
+                    int next = (exStyle & ~WS_EX_TRANSPARENT) | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                    SetWindowLong(hwnd, GWL_EXSTYLE, next);
+                }
+            }
+            catch { }
+        }
+
+        private void OnDockHoverTick(object sender, EventArgs e)
+        {
+            if (!IsVisible || _dockItems.Count == 0 || _dockColumnHost.Visibility != Visibility.Visible)
+            {
+                SetClickThrough(true);
+                return;
+            }
+            try
+            {
+                WIN_POINT wp;
+                if (!GetCursorPos(out wp))
+                {
+                    SetClickThrough(true);
+                    return;
+                }
+                Point ptInDock = _dockColumnHost.PointFromScreen(new Point(wp.X, wp.Y));
+                bool inside = ptInDock.X >= 0.0 && ptInDock.Y >= 0.0 &&
+                              ptInDock.X <= _dockColumnHost.ActualWidth &&
+                              ptInDock.Y <= _dockColumnHost.ActualHeight;
+                SetClickThrough(!inside);
+            }
+            catch
+            {
+                SetClickThrough(true);
+            }
+        }
+
+        public void ClearDockedItems()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _dockItems.Clear();
+                _dockWrapPanel.Children.Clear();
+                _dockColumnHost.Visibility = Visibility.Collapsed;
+                _dockHoverTimer.Stop();
+                SetClickThrough(true);
+                if (!_waveActive && !_dragActive && !_spring.IsActive && !_bulkTransferRunning)
+                {
+                    PutOverlayToSleep();
+                }
+            }));
+        }
+
+        public void NotifyFileSaved(string savedFilePath, string fileName)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                string cleanName = string.IsNullOrEmpty(fileName)
+                    ? (!string.IsNullOrEmpty(savedFilePath) ? System.IO.Path.GetFileName(savedFilePath) : "Received File")
+                    : fileName;
+                DockedTileEntry target = _pendingDockEntry;
+                _pendingDockEntry = null;
+                if (target == null)
+                {
+                    target = CreateDockedTile(cleanName, _cachedFileType, savedFilePath, _cachedThumbSource);
+                }
+                else
+                {
+                    target.FileName = cleanName;
+                    target.SavedFilePath = savedFilePath;
+                    target.NameText.Text = cleanName;
+                }
+                if (target.StatusBadge != null) target.StatusBadge.Visibility = Visibility.Collapsed;
+                TryLoadHighResDockThumb(target, savedFilePath);
+            }));
+        }
+
+        private DockedTileEntry CreateDockedTile(string fileName, string fileType, string savedPath, ImageSource previewThumb)
+        {
+            if (_dockItems.Count >= 14)
+            {
+                DockedTileEntry oldest = _dockItems[0];
+                _dockItems.RemoveAt(0);
+                _dockWrapPanel.Children.Remove(oldest.RootTile);
+            }
+
+            var thumbImg = new Image { Stretch = Stretch.UniformToFill, Visibility = Visibility.Collapsed };
+            var fallbackIcon = new TextBlock
+            {
+                Text = ResolveVectorGlyph(fileType, fileName),
+                FontSize = 22,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            if (previewThumb != null)
+            {
+                thumbImg.Source = previewThumb;
+                thumbImg.Visibility = Visibility.Visible;
+                fallbackIcon.Visibility = Visibility.Collapsed;
+            }
+
+            var statusBadge = new Border
+            {
+                Width = 10,
+                Height = 10,
+                CornerRadius = new CornerRadius(5),
+                Background = new SolidColorBrush(Color.FromRgb(56, 243, 255)),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 4, 4, 0),
+                Visibility = _bulkTransferRunning ? Visibility.Visible : Visibility.Collapsed
+            };
+
+            var iconGrid = new Grid { Width = 58, Height = 58 };
+            iconGrid.Children.Add(fallbackIcon);
+            iconGrid.Children.Add(thumbImg);
+            iconGrid.Children.Add(statusBadge);
+
+            var iconFrame = new Border
+            {
+                Width = 60,
+                Height = 60,
+                CornerRadius = new CornerRadius(12),
+                ClipToBounds = true,
+                BorderThickness = new Thickness(1.2),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(195, 255, 255, 255)),
+                Background = new LinearGradientBrush(
+                    Color.FromArgb(230, 18, 28, 44),
+                    Color.FromArgb(220, 30, 48, 76),
+                    45.0),
+                Child = iconGrid
+            };
+
+            var nameBlock = new TextBlock
+            {
+                Text = fileName,
+                Width = 74,
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White,
+                TextAlignment = TextAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 4, 0, 0),
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 5, ShadowDepth = 1, Opacity = 0.85 }
+            };
+
+            var tileStack = new StackPanel
+            {
+                Orientation = Orientation.Vertical,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            tileStack.Children.Add(iconFrame);
+            tileStack.Children.Add(nameBlock);
+
+            var tileRoot = new Border
+            {
+                Width = 80,
+                Margin = new Thickness(4, 0, 4, 10),
+                Padding = new Thickness(2),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Background = Brushes.Transparent,
+                ToolTip = "Click to open • Right-click to reveal in Explorer",
+                Child = tileStack
+            };
+
+            var entry = new DockedTileEntry
+            {
+                FileName = fileName,
+                SavedFilePath = savedPath,
+                RootTile = tileRoot,
+                ThumbImage = thumbImg,
+                FallbackIconText = fallbackIcon,
+                NameText = nameBlock,
+                StatusBadge = statusBadge
+            };
+
+            tileRoot.MouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                try
+                {
+                    if (!string.IsNullOrEmpty(entry.SavedFilePath) && (File.Exists(entry.SavedFilePath) || Directory.Exists(entry.SavedFilePath)))
+                    {
+                        Process.Start(new ProcessStartInfo(entry.SavedFilePath) { UseShellExecute = true });
+                    }
+                }
+                catch { }
+            };
+            tileRoot.MouseRightButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                try
+                {
+                    if (!string.IsNullOrEmpty(entry.SavedFilePath) && File.Exists(entry.SavedFilePath))
+                    {
+                        Process.Start("explorer.exe", "/select,\"" + entry.SavedFilePath + "\"");
+                    }
+                    else
+                    {
+                        ClearDockedItems();
+                    }
+                }
+                catch { }
+            };
+
+            _dockItems.Add(entry);
+            _dockWrapPanel.Children.Add(tileRoot);
+            _dockColumnHost.Visibility = Visibility.Visible;
+            if (!_dockHoverTimer.IsEnabled) _dockHoverTimer.Start();
+            if (!IsVisible) Show();
+            return entry;
+        }
+
+        private static string ResolveVectorGlyph(string fileType, string fileName)
+        {
+            string ft = (fileType ?? "").ToUpperInvariant();
+            string fn = (fileName ?? "").ToLowerInvariant();
+            if (ft.Contains("FOLDER") || ft.Contains("DIRECTORY")) return "📁";
+            if (fn.EndsWith(".pdf") || ft.Contains("PDF") || ft.Contains("DOC")) return "📄";
+            if (ft.Contains("VIDEO") || fn.EndsWith(".mp4") || fn.EndsWith(".mkv")) return "🎬";
+            if (ft.Contains("AUDIO") || fn.EndsWith(".mp3") || fn.EndsWith(".wav")) return "🎵";
+            if (ft.Contains("ARCHIVE") || fn.EndsWith(".zip")) return "📦";
+            return "🖼️";
+        }
+
+        private static void TryLoadHighResDockThumb(DockedTileEntry entry, string path)
+        {
+            if (entry == null || string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+            if (ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".bmp" && ext != ".gif") return;
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.DecodePixelWidth = 128;
+                bmp.UriSource = new Uri(path, UriKind.Absolute);
+                bmp.EndInit();
+                bmp.Freeze();
+                entry.ThumbImage.Source = bmp;
+                entry.ThumbImage.Visibility = Visibility.Visible;
+                entry.FallbackIconText.Visibility = Visibility.Collapsed;
+            }
+            catch { }
+        }
+
         private void PutOverlayToSleep()
         {
             if (_isRenderingHooked)
@@ -581,7 +915,12 @@ namespace BeamDropWindows
             _backdropImage.Source = null;
             _card3DHost.Opacity = 0.0;
             _debugHudPill.Visibility = Visibility.Collapsed;
-            if (IsVisible) Hide();
+            if (_dockItems.Count == 0)
+            {
+                SetClickThrough(true);
+                _dockHoverTimer.Stop();
+                if (IsVisible) Hide();
+            }
         }
 
         private static bool ResolveIsRightEdge(string edgeSide)
@@ -604,7 +943,7 @@ namespace BeamDropWindows
             _cardMetaText.Text = _cachedItemCount > 1
                 ? string.Format("{0} items • Liquid Glass Portal", _cachedItemCount)
                 : string.Format("{0} • Liquid Glass Portal", _cachedFileType);
-            _cardGlyphFallback.Text = _cachedFileType;
+            _cardGlyphFallback.Text = ResolveVectorGlyph(_cachedFileType, _cachedFileName) + "  " + _cachedFileType;
 
             _stackBackCard1.Visibility = _cachedItemCount > 1 ? Visibility.Visible : Visibility.Collapsed;
             _stackBackCard2.Visibility = _cachedItemCount > 2 ? Visibility.Visible : Visibility.Collapsed;
@@ -785,6 +1124,10 @@ namespace BeamDropWindows
                 _bulkTransferRunning = false;
                 UpdateProgressRingVisual(1.0, false);
                 _transferDoneHoldUntilTicks = Stopwatch.GetTimestamp() + (long)(0.20 * Stopwatch.Frequency);
+                if (_configProvider().LandingAnchor == DesktopLandingAnchor.TopRightIcons && _pendingDockEntry == null)
+                {
+                    _pendingDockEntry = CreateDockedTile(_cachedFileName, _cachedFileType, null, _cachedThumbSource);
+                }
             }));
         }
 

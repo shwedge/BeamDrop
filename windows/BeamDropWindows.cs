@@ -4520,6 +4520,10 @@ namespace BeamDropWindows
                         var lastFileTuple = summary.CompletedFiles[summary.CompletedFiles.Count - 1];
                         string displayTitle = summary.CompletedFiles.Count > 1 ? string.Format("{0} Files Received!", summary.CompletedFiles.Count) : "File Received!";
                         string displayName = summary.CompletedFiles.Count > 1 ? string.Format("{0} files ({1})", summary.CompletedFiles.Count, FormatFileSize(summary.TotalReceivedBytes)) : lastFileTuple.Item1;
+                        if (_desktopPortalOverlay != null)
+                        {
+                            _desktopPortalOverlay.NotifyFileSaved(lastFileTuple.Item2, lastFileTuple.Item1);
+                        }
                         ShowCompletionToast(displayTitle, string.Format("Received from {0}", summary.SenderName), displayName, summary.TotalReceivedBytes, lastFileTuple.Item2);
                         PlayCompletionChime();
                     }
