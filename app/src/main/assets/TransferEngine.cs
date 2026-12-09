@@ -293,7 +293,7 @@ namespace BeamDropWindows
                 while (!token.IsCancellationRequested)
                 {
                     var client = await _listener.AcceptTcpClientAsync();
-                    Task.Run(() => HandleClientAsync(client, token), token);
+                    var _clientTask = Task.Run(() => HandleClientAsync(client, token), token);
                 }
             }
             catch { }

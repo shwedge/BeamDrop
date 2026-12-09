@@ -23,7 +23,7 @@ goto :DIRECT_COMPILE
 
 :RUN_PS_BUILDER
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Build-BeamDropMsi.ps1" -OutputDir "%~dp0."
-if exist "%INSTALL_DIR%\BeamDrop.exe" goto REM Ensure Windows Firewall allows BeamDrop TCP 8988 and UDP 8989/8991 cleanly
+REM Ensure Windows Firewall allows BeamDrop TCP 8988 and UDP 8989/8991 cleanly
 netsh advfirewall firewall show rule name="BeamDrop Continuity UDP 8991" >nul 2>&1
 if errorlevel 1 (
     netsh advfirewall firewall add rule name="BeamDrop Continuity TCP 8988" dir=in action=allow protocol=TCP localport=8988 profile=any >nul 2>&1
@@ -31,7 +31,8 @@ if errorlevel 1 (
     netsh advfirewall firewall add rule name="BeamDrop Continuity UDP 8991" dir=in action=allow protocol=UDP localport=8991 profile=any >nul 2>&1
 )
 
-:CHECK_LAUNCH
+:CHECK_BUILT_FALLBACK
+if exist "%INSTALL_DIR%\BeamDrop.exe" goto :CHECK_LAUNCH
 if exist "%~dp0BeamDrop.exe" goto :COPY_TO_INSTALL
 
 :DIRECT_COMPILE

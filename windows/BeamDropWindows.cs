@@ -1274,7 +1274,6 @@ namespace BeamDropWindows
 
         private CancellationTokenSource _cts = new CancellationTokenSource();
         private CancellationTokenSource _activeTransferCts;
-        private TcpClient _activeIncomingTcpClient;
         private TcpClient _activeOutgoingTcpClient;
         private string _activeTransferPeerIp;
         private string _activeTransferPeerName;
@@ -1286,7 +1285,6 @@ namespace BeamDropWindows
 
         // Settings & Navigation state
         private int _currentTab = 0; // 0 = Receive, 1 = Send, 2 = Settings
-        private int _quickSaveMode = 2; // 0 = Off, 1 = Favorites, 2 = On
         private bool _animationsEnabled = true;
         private bool _autoFinishEnabled = true;
 
@@ -1751,14 +1749,12 @@ namespace BeamDropWindows
         private void CancelActiveTransfer(bool initiatedLocally = true)
         {
             string peerIp = null;
-            TcpClient inClient = null;
             TcpClient outClient = null;
 
             lock (_transferLock)
             {
                 _isTransferCancelled = true;
                 peerIp = _activeTransferPeerIp;
-                inClient = _activeIncomingTcpClient;
                 outClient = _activeOutgoingTcpClient;
 
                 try
@@ -1770,7 +1766,6 @@ namespace BeamDropWindows
                 }
                 catch { }
 
-                try { if (inClient != null) inClient.Close(); } catch { }
                 try { if (outClient != null) outClient.Close(); } catch { }
                 try { if (_transferEngine != null) _transferEngine.CancelActiveSession(); } catch { }
             }
@@ -3647,7 +3642,7 @@ namespace BeamDropWindows
                     var batch = _stagedFiles.Where(File.Exists).ToList();
                     if (targetPeer != null && batch.Count > 0)
                     {
-                        ExecuteSendFilesAsync(targetPeer, batch);
+                        var _sendTask = ExecuteSendFilesAsync(targetPeer, batch);
                     }
                 }
             };
@@ -3895,7 +3890,7 @@ namespace BeamDropWindows
             }
             if (_telemetryChannel == null || !_telemetryChannel.HasConfirmedSync(peerIp))
             {
-                TransferEngine.SendTcpControlPacketAsync(peerIp, TCP_PORT, pkt);
+                var _ctrlTask = TransferEngine.SendTcpControlPacketAsync(peerIp, TCP_PORT, pkt);
             }
         }
 
@@ -4978,7 +4973,7 @@ namespace BeamDropWindows
                     var completed = await Task.WhenAny(connectTask, Task.Delay(750));
                     if (completed != connectTask || !client.Connected)
                     {
-                        connectTask.ContinueWith(t => { var ign = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                        var _ignTask = connectTask.ContinueWith(t => { var ign = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
                         return false;
                     }
 
@@ -5083,7 +5078,7 @@ namespace BeamDropWindows
                     {
                         if (_telemetryChannel != null && !_telemetryChannel.HasConfirmedSync(ip))
                         {
-                            TransferEngine.SendTcpControlPacketAsync(ip, TCP_PORT, pairPkt);
+                            var _pairCtrlTask = TransferEngine.SendTcpControlPacketAsync(ip, TCP_PORT, pairPkt);
                         }
                     });
                 }
